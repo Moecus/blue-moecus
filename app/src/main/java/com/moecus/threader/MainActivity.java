@@ -9,6 +9,7 @@ import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.view.View;
 import android.view.WindowInsets;
 import android.webkit.JavascriptInterface;
@@ -30,8 +31,8 @@ import org.json.JSONObject;
 
 /**
  * The app's window: the page in assets/index.html, served from {@code https://threader.local/}
- * by the app itself, which talks to {@link Bridge}. Only the Bridge goes online, and only to
- * Bluesky.
+ * by the app itself, which talks to {@link Bridge}. Only the app goes online: to Bluesky, and to
+ * api.github.com for updates ({@link Updater}).
  */
 public class MainActivity extends Activity {
     static final String HOST = "threader.local";
@@ -111,6 +112,13 @@ public class MainActivity extends Activity {
         String text = intent.getStringExtra(Intent.EXTRA_TEXT);
         if (text != null && !text.trim().isEmpty()) shared = text;
         intent.setAction(null);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        Updater.checkQuietly(this);
+        js("window.app && app.onResume && app.onResume()");
     }
 
     @Override
@@ -283,6 +291,52 @@ public class MainActivity extends Activity {
             String password = Creds.password(MainActivity.this);
             if (password == null) throw new IOException("Сначала войдите в аккаунт Bluesky.");
             return Bsky.login(Creds.handle(MainActivity.this), password);
+        }
+
+        // -- updates ---------------------------------------------------------------------
+
+        @JavascriptInterface
+        public String updateState() throws JSONException {
+            return new JSONObject().put("current", Updater.currentVersion(MainActivity.this))
+                    .put("token", !Updater.token(MainActivity.this).isEmpty())
+                    .put("state", Updater.state).put("message", Updater.message).put("progress", Updater.progress)
+                    .put("available", Updater.available).toString();
+        }
+
+        @JavascriptInterface
+        public void saveToken(String token) {
+            Updater.saveToken(MainActivity.this, token);
+            Updater.state = "";
+            Updater.message = "";
+            Updater.check(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public void forgetToken() {
+            Updater.saveToken(MainActivity.this, "");
+            Updater.state = "";
+            Updater.message = "";
+        }
+
+        /** Looks for a newer build now; without a token, opens the download page. */
+        @JavascriptInterface
+        public void checkUpdate() {
+            if (Updater.token(MainActivity.this).isEmpty()) runOnUiThread(() -> openOutside(Updater.PAGE));
+            else Updater.check(MainActivity.this);
+        }
+
+        /** Downloads and installs the newer build found. */
+        @JavascriptInterface
+        public void installUpdate() {
+            runOnUiThread(() -> {
+                if (!getPackageManager().canRequestPackageInstalls()) {
+                    // Once: Android asks to allow this app to install updates of itself.
+                    startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            Uri.parse("package:" + getPackageName())));
+                } else {
+                    Updater.install(MainActivity.this);
+                }
+            });
         }
 
         @JavascriptInterface

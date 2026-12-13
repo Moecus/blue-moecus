@@ -43,6 +43,12 @@ summary{cursor:pointer;font-size:16px}
 <body>
 <h1>Треды для Bluesky</h1>
 
+<div class="card hidden" id="upd-banner" style="border-color:var(--a)">
+  <div id="upd-banner-text"></div>
+  <div class="bar hidden" id="upd-bar"><i style="width:0"></i></div>
+  <div class="flex" style="margin-top:8px"><button id="upd-install">Обновить</button><button class="outline" id="upd-later">Позже</button></div>
+</div>
+
 <!-- Account -->
 <div class="card" id="login-card">
   <h2>Вход в Bluesky</h2>
@@ -106,6 +112,22 @@ summary{cursor:pointer;font-size:16px}
     <button class="danger" id="del-go">Удалить</button>
   </div>
   <div id="del-status" class="small" style="margin-top:8px;white-space:pre-wrap"></div>
+</details>
+
+<details class="card" id="upd-card">
+  <summary><b>Обновление</b> <span class="small" id="upd-version"></span></summary>
+  <div class="small" style="margin:8px 0">Приложение само проверяет, не вышла ли новая версия (при запуске, не чаще раза в 6 часов), и предлагает её вверху экрана. Скачивание начинается по кнопке «Обновить», а установку Android всегда подтверждает сам.</div>
+  <div id="upd-state" class="small" style="white-space:pre-wrap"></div>
+  <div class="flex" style="margin-top:8px"><button class="outline" id="upd-check">Проверить сейчас</button></div>
+  <h2 style="margin-top:14px">Токен GitHub</h2>
+  <div class="small">Репозиторий приватный, поэтому приложению нужен токен GitHub только для чтения. Вводится один раз.</div>
+  <ol class="steps small">
+    <li>Если токен для «Дубликатов» уже есть, его можно расширить: github.com → Settings → Developer settings → Personal access tokens → <b>Fine-grained tokens</b> → нажмите на тот токен → Edit → в Repository access добавьте <b>bluesky-threader</b> → Update. Сам токен не меняется: вставьте его ниже.</li>
+    <li>Или новый: там же <b>Generate new token</b>. Repository access — <b>Only select repositories</b> → bluesky-threader. Permissions → Repository permissions → <b>Contents: Read-only</b>. Generate token, скопируйте <code>github_pat_…</code>.</li>
+  </ol>
+  <div class="small">Токен хранится только в приложении и отправляется только на api.github.com.</div>
+  <div class="flex" style="margin-top:8px"><input type="password" id="token" class="grow" style="width:auto" placeholder="github_pat_…" autocomplete="off" autocapitalize="none" spellcheck="false"><button id="token-save">Сохранить</button></div>
+  <div class="flex" style="margin-top:8px"><button class="danger hidden" id="token-forget">Удалить токен</button></div>
 </details>
 
 <script>
@@ -404,7 +426,44 @@ app.onShared = () => {
   window.scrollTo({top: 0});
 };
 
-showAccount(); textInfo(); render(); app.onShared();
+// ---- updates ----
+let updHidden = false;
+function drawUpdate() {
+  const u = JSON.parse(A.updateState());
+  $('upd-version').textContent = 'сборка ' + u.current;
+  $('token-forget').classList.toggle('hidden', !u.token);
+  $('upd-check').textContent = u.token ? 'Проверить сейчас' : 'Открыть страницу загрузки';
+  $('upd-check').disabled = ['checking', 'downloading', 'installing'].includes(u.state);
+  let t = u.message || (u.token ? 'Установлена сборка ' + u.current + '.' : 'Токен не сохранён: проверять обновления приложение не может. Без токена кнопка откроет страницу загрузки в браузере.');
+  $('upd-state').textContent = t;
+  $('upd-state').className = 'small' + (u.state === 'error' ? ' err' : '');
+  // The banner: a newer build, and what happens to it after "Обновить".
+  const show = ['available', 'downloading', 'installing'].includes(u.state) || (u.state === 'error' && u.available > 0);
+  $('upd-banner').classList.toggle('hidden', !show || (updHidden && u.state === 'available'));
+  $('upd-banner-text').textContent = u.message;
+  $('upd-install').classList.toggle('hidden', !(u.state === 'available' || u.state === 'error'));
+  $('upd-install').textContent = u.state === 'error' ? 'Попробовать ещё раз' : 'Обновить';
+  $('upd-later').classList.toggle('hidden', u.state !== 'available');
+  $('upd-bar').classList.toggle('hidden', u.state !== 'downloading');
+  $('upd-bar').firstChild.style.width = Math.max(0, u.progress) + '%';
+}
+$('upd-install').onclick = () => {
+  const u = JSON.parse(A.updateState());
+  if (u.state === 'error') A.checkUpdate(); else A.installUpdate();
+  updHidden = false; setTimeout(drawUpdate, 300);
+};
+$('upd-later').onclick = () => { updHidden = true; drawUpdate(); };
+$('upd-check').onclick = () => { updHidden = false; A.checkUpdate(); setTimeout(drawUpdate, 300); };
+$('token-save').onclick = () => {
+  const v = $('token').value.trim();
+  if (!v) { alert('Вставьте токен.'); return; }
+  A.saveToken(v); $('token').value = ''; updHidden = false; drawUpdate();
+};
+$('token-forget').onclick = () => { if (confirm('Удалить сохранённый токен?')) { A.forgetToken(); drawUpdate(); } };
+app.onResume = drawUpdate;
+setInterval(drawUpdate, 1000);
+
+showAccount(); textInfo(); render(); app.onShared(); drawUpdate();
 window.addEventListener('resize', autosize);
 </script>
 </body>

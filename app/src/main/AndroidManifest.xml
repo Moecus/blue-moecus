@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Only to Bluesky: signing in and posting (MainActivity.Bridge, Bsky.java). The page
+    <!-- To Bluesky (signing in, posting, deleting: Bsky.java) and to api.github.com for
+         updates (Updater.java). The page
          itself is served from inside the app (https://threader.local/). -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Installing its own update from GitHub (Updater.java); Android asks the user every time. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <application
         android:label="Треды"
         android:icon="@mipmap/ic_launcher"
@@ -27,5 +30,6 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+        <receiver android:name=".InstallReceiver" android:exported="false" />
     </application>
 </manifest>
