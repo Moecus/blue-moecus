@@ -383,6 +383,59 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> openSettings(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS));
         }
 
+        /** For the "Настройка" screen: what is allowed already, and the phone's maker. */
+        @JavascriptInterface
+        public String setupState() throws JSONException {
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            return new JSONObject()
+                    .put("notify", Notifier.allowed(MainActivity.this))
+                    .put("battery", pm != null && pm.isIgnoringBatteryOptimizations(getPackageName()))
+                    .put("exact", Queue.exact(MainActivity.this))
+                    .put("exactAsk", Build.VERSION.SDK_INT >= 31)
+                    .put("installs", getPackageManager().canRequestPackageInstalls())
+                    .put("maker", Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.toLowerCase(java.util.Locale.ROOT))
+                    .toString();
+        }
+
+        /** Android's page that lets this app install its own updates. */
+        @JavascriptInterface
+        public void askInstalls() {
+            runOnUiThread(() -> openSettings(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES));
+        }
+
+        /**
+         * The maker's own battery or autostart page (Xiaomi, Huawei, Samsung… keep apps asleep
+         * on top of Android); if the phone has none of those known, the app's own settings page.
+         */
+        @JavascriptInterface
+        public void openMakerSettings() {
+            runOnUiThread(() -> {
+                String[][] pages = {
+                        {"com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"},
+                        {"com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"},
+                        {"com.huawei.systemmanager", "com.huawei.systemmanager.optimize.process.ProtectActivity"},
+                        {"com.hihonor.systemmanager", "com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity"},
+                        {"com.samsung.android.lool", "com.samsung.android.sm.battery.ui.BatteryActivity"},
+                        {"com.samsung.android.sm", "com.samsung.android.sm.battery.ui.BatteryActivity"},
+                        {"com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity"},
+                        {"com.oplus.safecenter", "com.oplus.safecenter.permission.startup.StartupAppListActivity"},
+                        {"com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"},
+                        {"com.asus.mobilemanager", "com.asus.mobilemanager.entry.FunctionActivity"},
+                };
+                String maker = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.toLowerCase(java.util.Locale.ROOT);
+                for (String[] page : pages) {
+                    if (!matches(maker, page[0])) continue;
+                    try {
+                        startActivity(new Intent().setClassName(page[0], page[1]).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                        return;
+                    } catch (ActivityNotFoundException | SecurityException e) {
+                        // this model has it elsewhere: try the next one
+                    }
+                }
+                openSettings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+            });
+        }
+
         @JavascriptInterface
         public void askNotify() {
             runOnUiThread(() -> {
@@ -448,6 +501,18 @@ public class MainActivity extends Activity {
             shared = null;
             return t == null ? "" : t;
         }
+    }
+
+    /** Whether a settings app of {@code pkg} belongs to the phone's maker. */
+    private static boolean matches(String maker, String pkg) {
+        if (pkg.contains("miui")) return maker.contains("xiaomi") || maker.contains("redmi") || maker.contains("poco");
+        if (pkg.contains("huawei")) return maker.contains("huawei");
+        if (pkg.contains("hihonor")) return maker.contains("honor");
+        if (pkg.contains("samsung")) return maker.contains("samsung");
+        if (pkg.contains("coloros") || pkg.contains("oplus")) return maker.contains("oppo") || maker.contains("realme") || maker.contains("oneplus");
+        if (pkg.contains("vivo")) return maker.contains("vivo") || maker.contains("iqoo");
+        if (pkg.contains("asus")) return maker.contains("asus");
+        return false;
     }
 
     private void openSettings(String action) {

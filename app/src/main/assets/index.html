@@ -45,6 +45,10 @@ summary{cursor:pointer;font-size:16px}
 .qitem .more{font-size:13px;color:var(--muted);margin-top:4px}
 .qitem .tools{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}.qitem .tools button{padding:6px 10px;font-size:13px}
 .qitem.err{border-color:var(--red)}.qitem.busy{border-color:var(--a)}
+#setup{position:fixed;inset:0;z-index:20;background:var(--bg);overflow:auto;padding:16px 12px 40px}
+.step{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:10px}
+.step.ok{border-color:var(--ok)}.step h3{margin:0 0 4px;font-size:16px}.step .st{font-size:13px;color:var(--muted)}
+.step.ok .st{color:var(--ok)}.step button{margin-top:8px}
 .warn{border:1px solid var(--warn);border-radius:10px;padding:8px;margin-top:8px;font-size:13px}
 .warn button{margin-top:6px;padding:6px 10px;font-size:13px}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0}
@@ -158,6 +162,15 @@ input[type=number],input[type=time],input[type=datetime-local]{background:var(--
     <button class="outline" id="q-clear">Очистить список</button>
   </details>
 </section>
+
+<div id="setup" class="hidden">
+  <h1>Настройка Blue Moecus</h1>
+  <div class="small" style="margin-bottom:12px">Чтобы очередь публиковала посты вовремя, даже когда приложение закрыто, а телефон лежит ночью без дела, дайте приложению эти разрешения. Каждая кнопка откроет окно или страницу Android: разрешите там и вернитесь назад. Любой шаг можно пропустить и сделать позже.</div>
+  <div id="setup-steps"></div>
+  <div class="flex"><button id="setup-done" class="grow">Готово</button></div>
+</div>
+
+<div class="card flex"><span class="grow small">Разрешения для работы в фоне, уведомлений и обновлений</span><button class="outline" id="setup-open">Настройка</button></div>
 
 <details class="card" id="del-card">
   <summary><b>Удалить опубликованный тред</b></summary>
@@ -568,6 +581,7 @@ function drawQueue() {
     if (!S.battery) warn('Android может откладывать фоновую работу, чтобы беречь батарею, особенно ночью: посты будут выходить с опозданием. Разрешите приложению работать без ограничений.', 'Разрешить работу в фоне', () => A.askBattery());
     if (!S.exact) warn('Время будет примерным (Android может сдвинуть публикацию на несколько минут). Для точного времени разрешите «Будильники и напоминания».', 'Разрешить точное время', () => A.askExact());
     if (!S.notify) warn('Уведомления выключены: вы не узнаете, что пост вышел или не смог выйти.', 'Включить уведомления', () => A.askNotify());
+    if (!S.battery || !S.exact || !S.notify) warn('Всё это можно настроить по шагам:', 'Открыть настройку', setupOpen);
     warn('Посты публикует этот телефон: в нужное время он должен быть включён и с интернетом. Если телефон был выключен, пропущенные посты выйдут, когда он включится, с прежним промежутком.');
   }
 
@@ -735,6 +749,66 @@ const resumeBase = app.onResume;
 app.onResume = () => { if (resumeBase) resumeBase(); drawQueue(); queueTimer(); };
 
 showAccount(); textInfo(); render(); app.onShared(); drawUpdate();
+
+// ---- setup: the permissions, step by step (first launch, and the "Настройка" button) ----
+const MAKERS = {
+  xiaomi: ['Xiaomi / Redmi / POCO', 'Включите «Автозапуск» для Blue Moecus. Потом в настройках приложения: «Контроль активности» (или «Экономия батареи») → «Нет ограничений».'],
+  samsung: ['Samsung', 'В «Батарее» откройте «Ограничения фоновой работы»: Blue Moecus не должно быть среди «Спящих» и «Глубоко спящих» приложений. Можно добавить его в «Приложения, которые никогда не спят».'],
+  huawei: ['Huawei', 'В «Запуске приложений» для Blue Moecus выберите «Управлять вручную» и включите все три переключателя.'],
+  honor: ['Honor', 'В «Запуске приложений» для Blue Moecus выберите «Управлять вручную» и включите все три переключателя.'],
+  oppo: ['OPPO / realme / OnePlus', 'Разрешите Blue Moecus автозапуск, а в «Батарее» для приложения выберите «Разрешить фоновую активность».'],
+  vivo: ['vivo', 'Разрешите Blue Moecus работу в фоне и автозапуск.'],
+  asus: ['ASUS', 'Разрешите Blue Moecus автозапуск в «Диспетчере мобильного устройства».'],
+};
+function makerOf(m) {
+  if (/xiaomi|redmi|poco/.test(m)) return 'xiaomi';
+  if (/samsung/.test(m)) return 'samsung';
+  if (/huawei/.test(m)) return 'huawei';
+  if (/honor/.test(m)) return 'honor';
+  if (/oppo|realme|oneplus/.test(m)) return 'oppo';
+  if (/vivo|iqoo/.test(m)) return 'vivo';
+  if (/asus/.test(m)) return 'asus';
+  return '';
+}
+function setupOpen() { $('setup').classList.remove('hidden'); drawSetup(); }
+function drawSetup() {
+  if ($('setup').classList.contains('hidden')) return;
+  const S = JSON.parse(A.setupState()), box = $('setup-steps');
+  box.innerHTML = '';
+  const step = (title, text, ok, label, f) => {
+    const d = document.createElement('div'); d.className = 'step' + (ok ? ' ok' : '');
+    d.innerHTML = '<h3></h3><div class="small"></div><div class="st"></div>';
+    d.querySelector('h3').textContent = (ok ? '✓ ' : '') + title;
+    d.querySelector('.small').textContent = text;
+    d.querySelector('.st').textContent = ok ? 'Разрешено' : 'Не разрешено';
+    if (!ok && label) { const b = btn(label, f); b.className = ''; d.append(b); }
+    box.append(d);
+  };
+  step('Уведомления', 'Чтобы знать, что пост из очереди вышел или не смог выйти.', S.notify, 'Разрешить уведомления', () => A.askNotify());
+  step('Работа в фоне без ограничений', 'Иначе Android ради экономии батареи может откладывать публикацию, особенно ночью. Android спросит: «Разрешить приложению всегда работать в фоне?» — нажмите «Разрешить».', S.battery, 'Разрешить работу в фоне', () => A.askBattery());
+  if (S.exactAsk) step('Точное время', 'Чтобы посты выходили в назначенную минуту. На открывшейся странице включите «Разрешить установку будильников и напоминаний».', S.exact, 'Открыть настройку', () => A.askExact());
+  step('Установка обновлений', 'Чтобы кнопка «Обновить» могла ставить новую версию (установку всё равно подтверждаете вы). Включите «Разрешить установку из этого источника».', S.installs, 'Открыть настройку', () => A.askInstalls());
+  const mk = makerOf(S.maker);
+  if (mk) {
+    let done = false; try { done = localStorage.getItem('threader-maker-done') === '1'; } catch (e) {}
+    const [name, text] = MAKERS[mk];
+    const d = document.createElement('div'); d.className = 'step' + (done ? ' ok' : '');
+    d.innerHTML = '<h3></h3><div class="small"></div><div class="flex" style="margin-top:8px"></div>';
+    d.querySelector('h3').textContent = (done ? '✓ ' : '') + 'Экономия батареи ' + name;
+    d.querySelector('.small').textContent = 'У ' + name + ' есть своя экономия батареи поверх Android, и она может усыплять приложения. ' + text + ' Проверить это приложение не может, поэтому отметьте сами.';
+    const row = d.querySelector('.flex');
+    const open = btn('Открыть настройки', () => A.openMakerSettings()); open.className = '';
+    const mark = btn(done ? 'Отметить как несделанное' : 'Сделано', () => { try { localStorage.setItem('threader-maker-done', done ? '0' : '1'); } catch (e) {} drawSetup(); });
+    row.append(open, mark);
+    box.append(d);
+  }
+}
+$('setup-open').onclick = setupOpen;
+$('setup-done').onclick = () => { try { localStorage.setItem('threader-setup', '1'); } catch (e) {} $('setup').classList.add('hidden'); drawQueue(); };
+{ const r = app.onResume; app.onResume = () => { if (r) r(); drawSetup(); }; }
+{ const q = app.onQueue; app.onQueue = () => { if (q) q(); drawSetup(); }; }
+try { if (!localStorage.getItem('threader-setup')) setupOpen(); } catch (e) {}
+
 try { showTab(localStorage.getItem('threader-tab') || 'thread'); } catch (e) { showTab('thread'); }
 addInfo(); drawQueue();
 window.addEventListener('resize', autosize);
