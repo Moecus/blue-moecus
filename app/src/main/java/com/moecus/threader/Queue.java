@@ -104,16 +104,23 @@ final class Queue {
 
     // ---- edits from the page ----
 
-    /** Adds items: each element of {@code groups} is the posts of one item. */
-    static void add(Context c, JSONArray groups, String lang) throws JSONException {
+    /**
+     * Adds items: each element of {@code groups} is the posts of one item; {@code media}, if
+     * not null, the pictures of each item, per post ([[[{f, w, h, alt}…] per post] per item]).
+     * The picture files belong to the queue from then on.
+     */
+    static void add(Context c, JSONArray groups, JSONArray media, String lang) throws JSONException {
         change(c, q -> {
             JSONArray items = q.getJSONArray("items");
             long id = q.getLong("nextId");
             for (int i = 0; i < groups.length(); i++) {
                 JSONArray posts = groups.getJSONArray(i);
                 if (posts.length() == 0) continue;
-                items.put(new JSONObject().put("id", id++).put("posts", posts).put("lang", lang)
-                        .put("status", WAIT).put("at", 0).put("added", System.currentTimeMillis()));
+                JSONObject it = new JSONObject().put("id", id++).put("posts", posts).put("lang", lang)
+                        .put("status", WAIT).put("at", 0).put("added", System.currentTimeMillis());
+                JSONArray m = media == null ? null : media.optJSONArray(i);
+                if (m != null) it.put("media", m);
+                items.put(it);
             }
             q.put("nextId", id);
         });
@@ -125,9 +132,56 @@ final class Queue {
             for (int i = 0; i < items.length(); i++) {
                 JSONObject it = items.getJSONObject(i);
                 if (it.getLong("id") != id || POSTING.equals(it.optString("status"))) out.put(it);
+                else dropAll(c, it); // its pictures go with it
             }
             q.put("items", out);
         });
+    }
+
+    /** Deletes the picture files of all posts of an item. */
+    static void dropAll(Context c, JSONObject it) {
+        JSONArray media = it.optJSONArray("media");
+        for (int i = 0; media != null && i < media.length(); i++) Sessions.dropFiles(c, media.optJSONArray(i));
+    }
+
+    /** Replaces an item's pictures; files no longer used are deleted. */
+    static void setMedia(Context c, long id, JSONArray media) throws JSONException {
+        change(c, q -> {
+            JSONObject it = find(q, id);
+            if (it == null || !WAIT.equals(it.optString("status"))) return;
+            java.util.Set<String> keep = names(media);
+            JSONArray old = it.optJSONArray("media");
+            for (int i = 0; old != null && i < old.length(); i++) {
+                JSONArray post = old.optJSONArray(i);
+                for (int k = 0; post != null && k < post.length(); k++) {
+                    String f = post.getJSONObject(k).optString("f");
+                    if (!keep.contains(f)) Images.delete(c, f);
+                }
+            }
+            it.put("media", media);
+        });
+    }
+
+    /** The picture files named in per-post media. */
+    static java.util.Set<String> names(JSONArray media) throws JSONException {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        for (int i = 0; media != null && i < media.length(); i++) {
+            JSONArray post = media.optJSONArray(i);
+            for (int k = 0; post != null && k < post.length(); k++) out.add(post.getJSONObject(k).optString("f"));
+        }
+        return out;
+    }
+
+    /** Every picture file the queue still needs. */
+    static java.util.Set<String> allNames(Context c) {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        try {
+            JSONArray items = load(c).getJSONArray("items");
+            for (int i = 0; i < items.length(); i++) out.addAll(names(items.getJSONObject(i).optJSONArray("media")));
+        } catch (JSONException e) {
+            // unreadable queue: nothing kept by it
+        }
+        return out;
     }
 
     /** Moves a waiting item one place up (-1) or down (+1) among the waiting ones. */
@@ -155,6 +209,16 @@ final class Queue {
             JSONObject it = find(q, id);
             if (it != null && WAIT.equals(it.optString("status")) && it.optJSONArray("refs") == null && posts.length() > 0) {
                 it.put("posts", posts);
+                // Pictures stay with their post number; those of posts that are gone go too.
+                JSONArray media = it.optJSONArray("media");
+                if (media != null) {
+                    JSONArray kept = new JSONArray();
+                    for (int i = 0; i < media.length(); i++) {
+                        if (i < posts.length()) kept.put(media.optJSONArray(i) == null ? new JSONArray() : media.getJSONArray(i));
+                        else Sessions.dropFiles(c, media.optJSONArray(i));
+                    }
+                    it.put("media", kept);
+                }
             }
         });
     }
@@ -372,7 +436,10 @@ final class Queue {
                     }
                     Thread.sleep(1200); // keeps the posts of a thread apart and in order
                 }
-                Bsky.Ref ref = Sessions.post(c, s, posts.getString(i), item.optString("lang", "ru"), root, parent);
+                JSONArray media = item.optJSONArray("media");
+                JSONArray pics = media == null ? null : media.optJSONArray(i);
+                Bsky.Ref ref = Sessions.post(c, s, posts.getString(i), item.optString("lang", "ru"), root, parent, pics);
+                Sessions.dropFiles(c, pics); // the post is out: its pictures are no longer needed
                 if (root == null) {
                     root = ref;
                     link = ref.web(s[0].handle);

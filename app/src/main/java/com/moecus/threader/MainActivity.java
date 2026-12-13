@@ -10,7 +10,10 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
+import android.provider.MediaStore;
 import android.provider.Settings;
+import android.widget.EditText;
+import android.webkit.JsPromptResult;
 import android.view.View;
 import android.view.WindowInsets;
 import android.webkit.JavascriptInterface;
@@ -39,6 +42,11 @@ public class MainActivity extends Activity {
     static final String HOST = "threader.local";
     private WebView web;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    /** Copying picked pictures: apart from {@link #worker}, so a long publish does not hold it up. */
+    private final ExecutorService pictures = Executors.newSingleThreadExecutor();
+    private static final int PICK = 7;
+    private String pickTag = "";
+    private int pickMax = 1;
     private volatile boolean stop;
     private volatile String shared;
 
@@ -65,6 +73,18 @@ public class MainActivity extends Activity {
             }
 
             @Override
+            public boolean onJsPrompt(WebView view, String url, String message, String value, JsPromptResult result) {
+                EditText input = new EditText(MainActivity.this);
+                input.setText(value);
+                input.setSelection(input.getText().length());
+                new AlertDialog.Builder(MainActivity.this).setMessage(message).setView(input)
+                        .setPositiveButton("OK", (d, w) -> result.confirm(input.getText().toString()))
+                        .setNegativeButton("Отмена", (d, w) -> result.cancel())
+                        .setOnCancelListener(d -> result.cancel()).show();
+                return true;
+            }
+
+            @Override
             public boolean onJsConfirm(WebView view, String url, String message, JsResult result) {
                 new AlertDialog.Builder(MainActivity.this).setMessage(message)
                         .setPositiveButton("Да", (d, w) -> result.confirm())
@@ -77,7 +97,17 @@ public class MainActivity extends Activity {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
-                if (HOST.equals(uri.getHost()) && "/index.html".equals(uri.getPath())) {
+                String path = uri.getPath() == null ? "" : uri.getPath();
+                if (HOST.equals(uri.getHost()) && path.startsWith("/img/")) {
+                    // A picture added to a post: from the app's private folder.
+                    java.io.File f = Images.file(MainActivity.this, path.substring(5));
+                    try {
+                        if (f != null && f.isFile()) return new WebResourceResponse("image/jpeg", null, new java.io.FileInputStream(f));
+                    } catch (IOException e) {
+                        // gone: "not found" below
+                    }
+                }
+                if (HOST.equals(uri.getHost()) && "/index.html".equals(path)) {
                     try {
                         return new WebResourceResponse("text/html", "utf-8", getAssets().open("index.html"));
                     } catch (IOException e) {
@@ -124,9 +154,42 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != PICK) return;
+        String tag = pickTag;
+        java.util.List<Uri> uris = new java.util.ArrayList<>();
+        if (result == RESULT_OK && data != null) {
+            if (data.getClipData() != null) {
+                for (int i = 0; i < data.getClipData().getItemCount(); i++) uris.add(data.getClipData().getItemAt(i).getUri());
+            } else if (data.getData() != null) {
+                uris.add(data.getData());
+            }
+        }
+        int max = pickMax;
+        pictures.execute(() -> {
+            JSONArray out = new JSONArray();
+            String error = "";
+            for (Uri u : uris) {
+                if (out.length() >= max) {
+                    error = "Можно не больше " + Images.PER_POST + " картинок в посте: лишние не добавлены.";
+                    break;
+                }
+                try {
+                    out.put(Images.importUri(MainActivity.this, u));
+                } catch (Exception e) {
+                    error = "Не удалось добавить картинку: " + message(e);
+                }
+            }
+            js("app.onImages(" + JSONObject.quote(tag) + "," + JSONObject.quote(out.toString()) + "," + JSONObject.quote(error) + ")");
+        });
+    }
+
+    @Override
     protected void onDestroy() {
         stop = true;
         worker.shutdown();
+        pictures.shutdown();
         super.onDestroy();
     }
 
@@ -220,19 +283,22 @@ public class MainActivity extends Activity {
          * app.onPublishDone(link), or app.onPublishError(i, message) where it stops.
          */
         @JavascriptInterface
-        public void publish(String posts, int from, String root, String parent, String lang) {
+        public void publish(String posts, String media, int from, String root, String parent, String lang) {
             stop = false;
             worker.execute(() -> {
                 int i = from;
                 try {
                     JSONArray list = new JSONArray(posts);
+                    JSONArray pics = media.isEmpty() ? new JSONArray() : new JSONArray(media);
                     Bsky.Session[] s = {Sessions.get(MainActivity.this)};
                     Bsky.Ref first = root.isEmpty() ? null : Bsky.Ref.of(new JSONObject(root));
                     Bsky.Ref last = parent.isEmpty() ? null : Bsky.Ref.of(new JSONObject(parent));
                     for (; i < list.length(); i++) {
                         if (stop) throw new IOException("Остановлено.");
                         if (i > from) Thread.sleep(1200); // keeps the posts apart in time and in order
-                        Bsky.Ref ref = Sessions.post(MainActivity.this, s, list.getString(i), lang, first, last);
+                        JSONArray p = pics.optJSONArray(i);
+                        Bsky.Ref ref = Sessions.post(MainActivity.this, s, list.getString(i), lang, first, last, p);
+                        Sessions.dropFiles(MainActivity.this, p); // out: its pictures are no longer needed
                         if (first == null) first = ref;
                         last = ref;
                         js("app.onPosted(" + i + "," + JSONObject.quote(ref.json().toString()) + ","
@@ -321,7 +387,62 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void queueAdd(String groups, String lang) throws JSONException {
-            Queue.add(MainActivity.this, new JSONArray(groups), lang);
+            Queue.add(MainActivity.this, new JSONArray(groups), null, lang);
+        }
+
+        /** A thread from the "Тред" tab into the queue, with its pictures. */
+        @JavascriptInterface
+        public void queueAddThread(String posts, String media, String lang) throws JSONException {
+            JSONArray groups = new JSONArray().put(new JSONArray(posts));
+            JSONArray m = media.isEmpty() ? null : new JSONArray().put(new JSONArray(media));
+            Queue.add(MainActivity.this, groups, m, lang);
+        }
+
+        @JavascriptInterface
+        public void queueSetMedia(long id, String media) throws JSONException {
+            Queue.setMedia(MainActivity.this, id, new JSONArray(media));
+        }
+
+        // -- pictures (Images.java) ----------------------------------------------------------
+
+        /** Android's picture picker; answers app.onImages(tag, [{f, w, h, alt}…], error). */
+        @JavascriptInterface
+        public void pickImages(String tag, int max) {
+            runOnUiThread(() -> {
+                pickTag = tag;
+                pickMax = Math.max(1, Math.min(Images.PER_POST, max));
+                Intent i;
+                if (Build.VERSION.SDK_INT >= 33) {
+                    i = new Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*");
+                    if (pickMax > 1) i.putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, pickMax);
+                } else {
+                    i = new Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE)
+                            .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, pickMax > 1);
+                }
+                try {
+                    startActivityForResult(i, PICK);
+                } catch (ActivityNotFoundException e) {
+                    js("app.onImages(" + JSONObject.quote(tag) + ",'[]','На телефоне нет приложения для выбора картинок.')");
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void deleteImages(String names) throws JSONException {
+            JSONArray a = new JSONArray(names);
+            for (int i = 0; i < a.length(); i++) Images.delete(MainActivity.this, a.optString(i));
+        }
+
+        /** Deletes pictures nothing refers to: neither the "Тред" tab's ({@code names}) nor the queue. */
+        @JavascriptInterface
+        public void cleanImages(String names) throws JSONException {
+            java.util.Set<String> keep = new java.util.HashSet<>();
+            JSONArray a = new JSONArray(names);
+            for (int i = 0; i < a.length(); i++) keep.add(a.optString(i));
+            pictures.execute(() -> {
+                keep.addAll(Queue.allNames(MainActivity.this));
+                Images.clean(MainActivity.this, keep);
+            });
         }
 
         @JavascriptInterface

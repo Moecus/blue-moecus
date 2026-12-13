@@ -123,6 +123,26 @@ final class Bsky {
 
     /** Posts {@code text}; as a reply when {@code root} and {@code parent} are given. */
     static Ref post(Session s, String text, String lang, Ref root, Ref parent) throws IOException {
+        return post(s, text, lang, root, parent, null);
+    }
+
+    /**
+     * Uploads a picture (JPEG bytes); the answer is the "blob" a post's images refer to. A
+     * blob no post refers to is dropped by the server after a while.
+     */
+    static JSONObject uploadBlob(Session s, byte[] jpeg) throws IOException {
+        try {
+            return send("POST", s.pds + "/xrpc/com.atproto.repo.uploadBlob", s.accessJwt, jpeg, "image/jpeg").getJSONObject("blob");
+        } catch (JSONException e) {
+            throw new IOException("Bluesky ответил непонятно: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Posts {@code text} with pictures: {@code images} [{blob, alt, w, h}…] (blobs from
+     * {@link #uploadBlob}), or null.
+     */
+    static Ref post(Session s, String text, String lang, Ref root, Ref parent, JSONArray images) throws IOException {
         try {
             JSONObject record = new JSONObject()
                     .put("$type", "app.bsky.feed.post")
@@ -134,6 +154,18 @@ final class Bsky {
             }
             JSONArray facets = facets(s, text);
             if (facets.length() > 0) record.put("facets", facets);
+            if (images != null && images.length() > 0) {
+                JSONArray list = new JSONArray();
+                for (int i = 0; i < images.length(); i++) {
+                    JSONObject im = images.getJSONObject(i);
+                    JSONObject one = new JSONObject().put("image", im.getJSONObject("blob")).put("alt", im.optString("alt", ""));
+                    if (im.optInt("w") > 0 && im.optInt("h") > 0) {
+                        one.put("aspectRatio", new JSONObject().put("width", im.getInt("w")).put("height", im.getInt("h")));
+                    }
+                    list.put(one);
+                }
+                record.put("embed", new JSONObject().put("$type", "app.bsky.embed.images").put("images", list));
+            }
             JSONObject body = new JSONObject()
                     .put("repo", s.did)
                     .put("collection", "app.bsky.feed.post")
@@ -286,18 +318,22 @@ final class Bsky {
     }
 
     private static JSONObject call(String method, String url, String token, JSONObject body) throws IOException {
+        return send(method, url, token, body == null ? null : body.toString().getBytes(StandardCharsets.UTF_8),
+                "application/json; charset=utf-8");
+    }
+
+    private static JSONObject send(String method, String url, String token, byte[] bytes, String type) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         try {
             c.setRequestMethod(method);
             c.setConnectTimeout(20000);
-            c.setReadTimeout(30000);
+            c.setReadTimeout(60000);
             c.setRequestProperty("Accept", "application/json");
             c.setRequestProperty("User-Agent", "blue-moecus (Android)");
             if (token != null) c.setRequestProperty("Authorization", "Bearer " + token);
-            if (body != null) {
-                byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
+            if (bytes != null) {
                 c.setDoOutput(true);
-                c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                c.setRequestProperty("Content-Type", type);
                 c.setFixedLengthStreamingMode(bytes.length);
                 try (OutputStream out = c.getOutputStream()) {
                     out.write(bytes);

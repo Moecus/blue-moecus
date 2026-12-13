@@ -49,6 +49,13 @@ summary{cursor:pointer;font-size:16px}
 .step{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:10px}
 .step.ok{border-color:var(--ok)}.step h3{margin:0 0 4px;font-size:16px}.step .st{font-size:13px;color:var(--muted)}
 .step.ok .st{color:var(--ok)}.step button{margin-top:8px}
+.pics{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.pic{position:relative;width:72px;height:72px;border-radius:8px;overflow:hidden;background:var(--line);flex:none}
+.pic img{width:100%;height:100%;object-fit:cover;display:block}
+.pic .x{position:absolute;top:2px;right:2px;width:22px;height:22px;border-radius:11px;padding:0;font-size:13px;line-height:22px;background:rgba(0,0,0,.65);color:#fff}
+.pic .alt{position:absolute;left:2px;bottom:2px;padding:1px 5px;border-radius:6px;font-size:10px;background:rgba(0,0,0,.65);color:#fff}
+.pic .alt.set{background:var(--ok);color:#04182c}
+.qpost{border-top:1px dashed var(--line);padding-top:8px;margin-top:8px}
 .warn{border:1px solid var(--warn);border-radius:10px;padding:8px;margin-top:8px;font-size:13px}
 .warn button{margin-top:6px;padding:6px 10px;font-size:13px}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0}
@@ -201,7 +208,7 @@ const LIMIT = A.limit();
 const KEY = 'threader-state-v1';
 
 // Everything worth keeping across restarts: the draft, the posts, how far publishing got.
-let st = {text: '', numbered: false, lang: 'ru', posts: null, posted: [], link: '', done: false};
+let st = {text: '', numbered: false, lang: 'ru', posts: null, media: [], posted: [], link: '', done: false};
 try { Object.assign(st, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
 let busy = false;
 function save() { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} }
@@ -248,13 +255,58 @@ function started() { return st.posted.length > 0 && !st.done; }
 function doSplit() {
   if (!text.value.trim()) { alert('Сначала вставьте текст.'); return; }
   if (started() && !confirm('Часть треда уже опубликована. Разбить заново и начать новый тред? Опубликованные посты останутся в Bluesky.')) return;
+  const pics = unpostedPics();
+  if (pics.length && !confirm('К постам добавлены картинки (' + pics.length + '). После новой разбивки их придётся добавить заново. Продолжить?')) return;
+  dropPics(pics);
   st.posts = JSON.parse(A.split(text.value, numbered.checked));
+  st.media = st.posts.map(() => []);
   st.posted = []; st.link = ''; st.done = false;
   save(); render();
   $('preview').scrollIntoView({behavior: 'smooth'});
 }
 $('split').onclick = doSplit;
 $('resplit').onclick = doSplit;
+
+// ---- pictures ----
+// Pictures of post i of the "Тред" tab: [{f, w, h, alt}…]; files in the app's private folder.
+function mediaOf(i) { if (!st.media) st.media = []; while (st.media.length < (st.posts || []).length) st.media.push([]); return st.media[i] || (st.media[i] = []); }
+function unpostedPics() { const out = []; (st.media || []).forEach((m, i) => { if (!isPosted(i)) (m || []).forEach(p => out.push(p.f)); }); return out; }
+function dropPics(list) { const names = list.map(p => typeof p === 'string' ? p : p.f); if (names.length) A.deleteImages(JSON.stringify(names)); }
+// Thumbnails with ✕ (take off; the file is deleted) and a description button.
+function drawPics(box, list, changed) {
+  box.innerHTML = '';
+  list.forEach((p, k) => {
+    const d = document.createElement('div'); d.className = 'pic';
+    const img = document.createElement('img'); img.src = 'https://threader.local/img/' + p.f; img.alt = p.alt || '';
+    const x = document.createElement('button'); x.className = 'x'; x.textContent = '✕';
+    x.onclick = () => { if (!confirm('Убрать картинку из поста?')) return; dropPics([p]); list.splice(k, 1); changed(); };
+    const a = document.createElement('button'); a.className = 'alt' + (p.alt ? ' set' : ''); a.textContent = p.alt ? 'ALT ✓' : 'ALT';
+    a.onclick = () => {
+      const v = prompt('Описание картинки (alt): что на ней изображено. Его читают незрячие люди и видно в Bluesky по кнопке ALT.', p.alt || '');
+      if (v === null) return; p.alt = v.trim().slice(0, 2000); changed();
+    };
+    d.append(img, x, a); box.append(d);
+  });
+}
+// From the picker: tag "t:<post>" (the "Тред" tab) or "q:<item id>:<post>" (the queue).
+app.onImages = (tag, json, error) => {
+  const got = JSON.parse(json);
+  if (error) alert(error);
+  if (!got.length) return;
+  const p = tag.split(':');
+  if (p[0] === 't') {
+    const i = +p[1];
+    if (!st.posts || i >= st.posts.length || isPosted(i)) { dropPics(got); return; }
+    mediaOf(i).push(...got.slice(0, 4 - mediaOf(i).length)); save(); render();
+  } else if (p[0] === 'q') {
+    const it = Q && Q.items.find(x => x.id === +p[1]);
+    if (!it || it.status !== 'wait') { dropPics(got); return; }
+    const media = it.posts.map((_, k) => (it.media && it.media[k]) || []);
+    media[+p[2]].push(...got.slice(0, 4 - media[+p[2]].length));
+    openPicsEditor = it.id;
+    call(() => A.queueSetMedia(it.id, JSON.stringify(media)));
+  }
+};
 
 // ---- posts ----
 function render() {
@@ -267,16 +319,24 @@ function render() {
     const el = document.createElement('div');
     el.className = 'post';
     el.innerHTML = '<div class="head"><span>Пост ' + (i + 1) + '</span><span class="state"></span><span class="count"></span></div>'
-      + '<textarea></textarea><div class="tools"></div>';
+      + '<textarea></textarea><div class="pics"></div><div class="tools"></div>';
     const ta = el.querySelector('textarea');
     ta.value = p;
     ta.oninput = () => { st.posts[i] = ta.value; save(); count(el, i); renderBar(); };
     const tools = el.querySelector('.tools');
     if (i > 0) tools.append(btn('↑ первое слово в пост ' + i, () => moveWord(i, -1)));
     if (i < st.posts.length - 1) tools.append(btn('↓ последнее слово в пост ' + (i + 2), () => moveWord(i, 1)));
+    const m = mediaOf(i);
+    if (isPosted(i)) {
+      if (m.length) el.querySelector('.pics').textContent = '🖼 картинок: ' + m.length;
+    } else {
+      drawPics(el.querySelector('.pics'), m, () => { save(); render(); });
+      if (m.length < 4) tools.append(btn('🖼 Картинка', () => A.pickImages('t:' + i, 4 - m.length)));
+    }
     tools.append(btn('Удалить пост', () => {
       if (!confirm('Удалить пост ' + (i + 1) + ' из треда?')) return;
-      st.posts.splice(i, 1); save(); render();
+      dropPics(mediaOf(i));
+      st.posts.splice(i, 1); st.media.splice(i, 1); save(); render();
     }));
     box.append(el);
     count(el, i);
@@ -335,7 +395,7 @@ function markStates() {
     s.textContent = '';
     const locked = isPosted(i) || busy;
     el.querySelector('textarea').readOnly = locked;
-    el.querySelectorAll('.tools button').forEach(b => b.disabled = locked);
+    el.querySelectorAll('.tools button, .pics button').forEach(b => b.disabled = locked);
     if (isPosted(i)) { el.classList.add('done'); s.textContent = '✓ опубликован'; }
   });
 }
@@ -383,13 +443,14 @@ $('publish').onclick = () => {
   const parent = from > 0 ? JSON.stringify(st.posted[from - 1]) : '';
   renderBar('Публикую пост ' + (from + 1) + ' из ' + n + '…');
   nowMark(from);
-  A.publish(JSON.stringify(st.posts), from, root, parent, st.lang);
+  A.publish(JSON.stringify(st.posts), JSON.stringify(st.media || []), from, root, parent, st.lang);
 };
 $('stop').onclick = () => { A.stop(); renderBar('Останавливаю после текущего поста…'); };
 $('open').onclick = () => A.open(st.link);
 $('new').onclick = () => {
   if (started() && !confirm('Тред опубликован не до конца. Всё равно начать новый?')) return;
-  st.posts = null; st.posted = []; st.link = ''; st.done = false;
+  dropPics(unpostedPics());
+  st.posts = null; st.media = []; st.posted = []; st.link = ''; st.done = false;
   if (confirm('Очистить и текст?')) { st.text = ''; text.value = ''; textInfo(); }
   save(); render(); window.scrollTo({top: 0, behavior: 'smooth'});
 };
@@ -399,7 +460,7 @@ function nowMark(i) {
 }
 app.onPosted = (i, ref, link) => {
   st.posted[i] = JSON.parse(ref); st.link = link; save();
-  markStates();
+  render(); // its pictures are deleted now: the post shows how many it had
   const n = st.posts.length;
   if (i + 1 < n) { renderBar('Публикую пост ' + (i + 2) + ' из ' + n + '…'); nowMark(i + 1); }
 };
@@ -624,8 +685,10 @@ function short(t) { t = t || ''; return t.length > 220 ? t.slice(0, 220) + '…'
 function itemCard(it, now, waitingOrder) {
   const d = document.createElement('div');
   d.className = 'qitem' + (it.status === 'error' ? ' err' : it.status === 'posting' ? ' busy' : '');
-  d.innerHTML = '<div class="when"></div><div class="txt"></div><div class="more"></div><div class="tools"></div>';
+  d.innerHTML = '<div class="when"></div><div class="txt"></div><div class="pics"></div><div class="more"></div><div class="tools"></div><div class="peditor"></div>';
   const n = it.posts.length, outCount = (it.refs || []).length;
+  const media = it.posts.map((_, k) => (it.media && it.media[k]) || []);
+  const picCount = media.reduce((a, m) => a + m.length, 0);
   let head;
   if (it.status === 'posting') head = 'публикуется…';
   else if (it.status === 'error') head = '✗ не опубликован';
@@ -633,7 +696,13 @@ function itemCard(it, now, waitingOrder) {
   if (n > 1) head += ' · тред из ' + n + (outCount ? ', вышло ' + outCount : '');
   d.querySelector('.when').textContent = head;
   d.querySelector('.txt').textContent = short(it.posts[0]);
+  // Pictures of the first post as thumbnails (only while waiting: after posting the files are gone).
+  if (it.status === 'wait' && media[0].length && openPicsEditor !== it.id) {
+    const box = d.querySelector('.pics');
+    media[0].forEach(m => { const x = document.createElement('div'); x.className = 'pic'; const im = document.createElement('img'); im.src = 'https://threader.local/img/' + m.f; x.append(im); box.append(x); });
+  }
   const more = [];
+  if (picCount && (n > 1 || it.status !== 'wait')) more.push('🖼 картинок: ' + picCount);
   if (n > 1) more.push('+ ещё ' + (n - 1) + ' ' + plural(n - 1) + ' треда');
   if (it.error) more.push((it.status === 'error' ? 'Ошибка: ' : 'Не получилось, ещё попытка: ') + it.error);
   d.querySelector('.more').textContent = more.join('\n');
@@ -650,12 +719,32 @@ function itemCard(it, now, waitingOrder) {
       call(() => A.queueNow(it.id));
     }));
     if (!outCount) t.append(btn('Изменить', () => editItem(d, it)));
+    if (!outCount) t.append(btn(openPicsEditor === it.id ? '🖼 Готово' : '🖼 Картинки', () => {
+      openPicsEditor = openPicsEditor === it.id ? null : it.id; drawQueue();
+    }));
   }
+  if (openPicsEditor === it.id && it.status === 'wait' && !outCount) picsEditor(d.querySelector('.peditor'), it, media);
   if (it.status === 'error') t.append(btn('Повторить', () => call(() => A.queueRetry(it.id))));
   if (it.status !== 'posting') t.append(btn('Удалить', () => {
     if (confirm('Удалить из очереди' + (outCount ? ' (уже вышедшие посты треда останутся в Bluesky)' : '') + '?')) call(() => A.queueRemove(it.id));
   }));
   return d;
+}
+
+// Pictures of a queued item, post by post (a thread: each of its posts can have its own).
+let openPicsEditor = null;
+function picsEditor(box, it, media) {
+  box.innerHTML = '';
+  it.posts.forEach((text, k) => {
+    const row = document.createElement('div'); row.className = 'qpost';
+    const head = document.createElement('div'); head.className = 'small';
+    head.textContent = (it.posts.length > 1 ? 'Пост ' + (k + 1) + ': ' : '') + short(text).slice(0, 90);
+    const pics = document.createElement('div'); pics.className = 'pics';
+    drawPics(pics, media[k], () => call(() => A.queueSetMedia(it.id, JSON.stringify(media))));
+    row.append(head, pics);
+    if (media[k].length < 4) { const b = btn('🖼 Добавить картинку', () => A.pickImages('q:' + it.id + ':' + k, 4 - media[k].length)); b.style.marginTop = '6px'; row.append(b); }
+    box.append(row);
+  });
 }
 
 // Editing an item: its posts in one box, "===" between posts of a thread.
@@ -698,8 +787,9 @@ $('q-add').onclick = () => {
 $('to-queue').onclick = () => {
   if (!st.posts || !st.posts.length) return;
   if (!confirm('Добавить этот тред (' + st.posts.length + ' ' + plural(st.posts.length) + ') в очередь? Он выйдет целиком в своё время по расписанию очереди.')) return;
-  call(() => A.queueAdd(JSON.stringify([st.posts]), st.lang));
-  st.posts = null; st.posted = []; st.link = ''; st.done = false; save(); render();
+  call(() => A.queueAddThread(JSON.stringify(st.posts), JSON.stringify(st.media || []), st.lang));
+  // The pictures belong to the queue now: not deleted here.
+  st.posts = null; st.media = []; st.posted = []; st.link = ''; st.done = false; save(); render();
   showTab('queue'); firstQueueHints();
 };
 // The first time something is queued: notifications (Android 13+ asks).
@@ -761,6 +851,8 @@ const resumeBase = app.onResume;
 app.onResume = () => { if (resumeBase) resumeBase(); drawQueue(); queueTimer(); };
 
 showAccount(); textInfo(); render(); app.onShared(); drawUpdate();
+// Pictures left behind (a crash, an old thread): deleted, unless a post here or in the queue still has them.
+try { const keep = []; (st.media || []).forEach(m => (m || []).forEach(p => keep.push(p.f))); A.cleanImages(JSON.stringify(keep)); } catch (e) {}
 
 // ---- setup: the permissions, step by step (first launch, and the "Настройка" button) ----
 const MAKERS = {
