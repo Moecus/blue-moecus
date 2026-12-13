@@ -423,6 +423,17 @@ public class MainActivity extends Activity {
                         {"com.asus.mobilemanager", "com.asus.mobilemanager.entry.FunctionActivity"},
                 };
                 String maker = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.toLowerCase(java.util.Locale.ROOT);
+                if (maker.contains("samsung")) {
+                    // Samsung's own link straight to "Приложения, которые никогда не спят".
+                    try {
+                        startActivity(new Intent("com.samsung.android.sm.ACTION_OPEN_CHECKABLE_LISTACTIVITY")
+                                .setPackage("com.samsung.android.lool").putExtra("activity_type", 2)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                        return;
+                    } catch (ActivityNotFoundException | SecurityException e) {
+                        // an older One UI: the battery page below
+                    }
+                }
                 for (String[] page : pages) {
                     if (!matches(maker, page[0])) continue;
                     try {
