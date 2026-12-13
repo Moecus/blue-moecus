@@ -119,15 +119,7 @@ summary{cursor:pointer;font-size:16px}
   <div class="small" style="margin:8px 0">Приложение само проверяет, не вышла ли новая версия (при запуске, не чаще раза в 6 часов), и предлагает её вверху экрана. Скачивание начинается по кнопке «Обновить», а установку Android всегда подтверждает сам.</div>
   <div id="upd-state" class="small" style="white-space:pre-wrap"></div>
   <div class="flex" style="margin-top:8px"><button class="outline" id="upd-check">Проверить сейчас</button></div>
-  <h2 style="margin-top:14px">Токен GitHub</h2>
-  <div class="small">Репозиторий приватный, поэтому приложению нужен токен GitHub только для чтения. Вводится один раз.</div>
-  <ol class="steps small">
-    <li>Если токен для «Дубликатов» уже есть, его можно расширить: github.com → Settings → Developer settings → Personal access tokens → <b>Fine-grained tokens</b> → нажмите на тот токен → Edit → в Repository access добавьте <b>bluesky-threader</b> → Update. Сам токен не меняется: вставьте его ниже.</li>
-    <li>Или новый: там же <b>Generate new token</b>. Repository access — <b>Only select repositories</b> → bluesky-threader. Permissions → Repository permissions → <b>Contents: Read-only</b>. Generate token, скопируйте <code>github_pat_…</code>.</li>
-  </ol>
-  <div class="small">Токен хранится только в приложении и отправляется только на api.github.com.</div>
-  <div class="flex" style="margin-top:8px"><input type="password" id="token" class="grow" style="width:auto" placeholder="github_pat_…" autocomplete="off" autocapitalize="none" spellcheck="false"><button id="token-save">Сохранить</button></div>
-  <div class="flex" style="margin-top:8px"><button class="danger hidden" id="token-forget">Удалить токен</button></div>
+  <div class="small" style="margin-top:10px">Все версии: <a href="https://github.com/Moecus/bluesky-threader/releases">github.com/Moecus/bluesky-threader</a></div>
 </details>
 
 <script>
@@ -431,10 +423,8 @@ let updHidden = false;
 function drawUpdate() {
   const u = JSON.parse(A.updateState());
   $('upd-version').textContent = 'сборка ' + u.current;
-  $('token-forget').classList.toggle('hidden', !u.token);
-  $('upd-check').textContent = u.token ? 'Проверить сейчас' : 'Открыть страницу загрузки';
   $('upd-check').disabled = ['checking', 'downloading', 'installing'].includes(u.state);
-  let t = u.message || (u.token ? 'Установлена сборка ' + u.current + '.' : 'Токен не сохранён: проверять обновления приложение не может. Без токена кнопка откроет страницу загрузки в браузере.');
+  let t = u.message || 'Установлена сборка ' + u.current + '.';
   $('upd-state').textContent = t;
   $('upd-state').className = 'small' + (u.state === 'error' ? ' err' : '');
   // The banner: a newer build, and what happens to it after "Обновить".
@@ -454,12 +444,6 @@ $('upd-install').onclick = () => {
 };
 $('upd-later').onclick = () => { updHidden = true; drawUpdate(); };
 $('upd-check').onclick = () => { updHidden = false; A.checkUpdate(); setTimeout(drawUpdate, 300); };
-$('token-save').onclick = () => {
-  const v = $('token').value.trim();
-  if (!v) { alert('Вставьте токен.'); return; }
-  A.saveToken(v); $('token').value = ''; updHidden = false; drawUpdate();
-};
-$('token-forget').onclick = () => { if (confirm('Удалить сохранённый токен?')) { A.forgetToken(); drawUpdate(); } };
 app.onResume = drawUpdate;
 setInterval(drawUpdate, 1000);
 

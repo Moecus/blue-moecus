@@ -22,9 +22,7 @@ import org.json.JSONObject;
  * Updates from the "latest" release of the repository. On start the app looks quietly (at most
  * every few hours) whether a newer build is out, and the page offers it; downloading and
  * installing start only when the user presses "Обновить", and Android itself asks to confirm
- * the installation. The repository is private, so GitHub answers only with the user's
- * read-only token, kept in the app's private settings and sent to api.github.com only.
- * The version is the build number in the release title ("сборка N"), the app's versionCode.
+ * the installation. The repository is public: no sign-in to GitHub is needed. The version is the build number in the release title ("сборка N"), the app's versionCode.
  */
 final class Updater {
     static final String REPO = "Moecus/bluesky-threader", TAG = "latest";
@@ -45,14 +43,6 @@ final class Updater {
         return c.getSharedPreferences("settings", Context.MODE_PRIVATE);
     }
 
-    static String token(Context c) {
-        return prefs(c).getString("github_token", "");
-    }
-
-    static void saveToken(Context c, String token) {
-        prefs(c).edit().putString("github_token", token == null ? "" : token.trim()).remove("last_check").apply();
-    }
-
     static long currentVersion(Context c) {
         try {
             return c.getPackageManager().getPackageInfo(c.getPackageName(), 0).getLongVersionCode();
@@ -66,10 +56,10 @@ final class Updater {
         return s.equals("checking") || s.equals("downloading") || s.equals("installing");
     }
 
-    /** On start: a quiet look for a newer build, if there is a token and the last look is old. */
+    /** On start: a quiet look for a newer build, if the last look is old. */
     static void checkQuietly(Context context) {
         Context app = context.getApplicationContext();
-        if (token(app).isEmpty() || busy() || state.equals("available")) return;
+        if (busy() || state.equals("available")) return;
         long last = prefs(app).getLong("last_check", 0);
         if (System.currentTimeMillis() - last < QUIET_EVERY) return;
         quiet = true;
@@ -85,8 +75,7 @@ final class Updater {
         progress = -1;
         new Thread(() -> {
             try {
-                String token = token(app);
-                HttpURLConnection c = open("https://api.github.com/repos/" + REPO + "/releases/tags/" + TAG, token,
+                HttpURLConnection c = open("https://api.github.com/repos/" + REPO + "/releases/tags/" + TAG,
                         "application/vnd.github+json");
                 if (c.getResponseCode() != 200) throw new IOException(explain(c.getResponseCode()));
                 JSONObject release = new JSONObject(read(c.getInputStream()));
@@ -131,7 +120,7 @@ final class Updater {
         progress = 0;
         new Thread(() -> {
             try {
-                byte[] apk = download(asset, assetSize, token(app));
+                byte[] apk = download(asset, assetSize);
                 state = "installing";
                 message = "Android спросит, установить ли обновление.";
                 hand(app, apk);
@@ -148,36 +137,31 @@ final class Updater {
         return m.find() ? Long.parseLong(m.group(1)) : -1;
     }
 
-    private static HttpURLConnection open(String url, String token, String accept) throws IOException {
+    private static HttpURLConnection open(String url, String accept) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(20000);
         c.setReadTimeout(60000);
         c.setInstanceFollowRedirects(false);
         c.setRequestProperty("User-Agent", "bluesky-threader (Android)");
         c.setRequestProperty("Accept", accept);
-        if (token != null && !token.isEmpty()) {
-            c.setRequestProperty("Authorization", "Bearer " + token);
-            c.setRequestProperty("X-GitHub-Api-Version", "2022-11-28");
-        }
+        c.setRequestProperty("X-GitHub-Api-Version", "2022-11-28");
         return c;
     }
 
     private static String explain(int code) {
-        if (code == 401) return "GitHub не принял токен: он неверный или истёк. Создайте новый и сохраните его.";
-        if (code == 403) return "GitHub отказал (403): у токена нет права Contents: Read-only или превышен лимит запросов.";
-        if (code == 404) return "GitHub не нашёл релиз: у токена нет доступа к репозиторию bluesky-threader"
-                + " (добавьте его в Repository access у токена).";
+        if (code == 403 || code == 429) return "GitHub просит подождать: слишком много проверок с этой сети. Попробуйте через час.";
+        if (code == 404) return "GitHub не нашёл релиз с новой версией. Страница загрузки: " + PAGE;
         return "GitHub ответил ошибкой " + code + ".";
     }
 
-    private static byte[] download(long asset, long size, String token) throws IOException {
-        HttpURLConnection c = open("https://api.github.com/repos/" + REPO + "/releases/assets/" + asset, token,
+    private static byte[] download(long asset, long size) throws IOException {
+        HttpURLConnection c = open("https://api.github.com/repos/" + REPO + "/releases/assets/" + asset,
                 "application/octet-stream");
         int code = c.getResponseCode();
-        if (code == 301 || code == 302 || code == 307) { // a signed address of the file: without the token
+        for (int hops = 0; hops < 5 && (code == 301 || code == 302 || code == 307); hops++) { // to the file itself
             String location = c.getHeaderField("Location");
             c.disconnect();
-            c = open(location, null, "application/octet-stream");
+            c = open(location, "application/octet-stream");
             code = c.getResponseCode();
         }
         if (code != 200) throw new IOException(explain(code));

@@ -1,5 +1,11 @@
 # Треды для Bluesky — приложение для Android
 
+*Android app that posts a long text to Bluesky as a thread: splits it into posts of up to
+300 characters at paragraph and sentence ends (with "…" where a sentence is cut), lets you
+review and edit every post, then publishes them as a reply chain. Can also delete a whole
+thread. Download: [Threader.apk](https://github.com/Moecus/bluesky-threader/releases/latest/download/Threader.apk).
+Interface in Russian. MIT license.*
+
 Публикует длинный текст (рассказ, историю) тредом в Bluesky: сам режет его на посты
 до 300 знаков, показывает их перед публикацией и выкладывает цепочкой ответов от
 вашего имени.
@@ -32,27 +38,24 @@
 
 ## Установка
 
-1. В браузере телефона, войдя в GitHub, откройте
-   https://github.com/Moecus/bluesky-threader/releases/tag/latest
-   и нажмите **Threader.apk** (репозиторий приватный, без входа будет «404»).
-2. Откройте скачанный файл и разрешите установку из браузера.
-3. Новая сборка ставится так же, поверх старой: вход и черновик сохраняются.
+1. На телефоне откройте
+   **[Threader.apk](https://github.com/Moecus/bluesky-threader/releases/latest/download/Threader.apk)**
+   (или страницу https://github.com/Moecus/bluesky-threader/releases/latest). Входить в
+   GitHub не нужно.
+2. Откройте скачанный файл. Android спросит, разрешить ли браузеру устанавливать
+   приложения: разрешите.
+
+Приложение не из Google Play, поэтому Play Защита может предупредить о «неизвестном
+приложении»: это обычное предупреждение для любых APK не из магазина. Исходный код — здесь
+же, сборка идёт на GitHub Actions из этого кода.
 
 ## Обновление
 
-Начиная со сборки 104 приложение обновляется само. При запуске (не чаще раза в 6 часов)
-оно проверяет релиз `latest` и, если вышла новая сборка, показывает вверху «Вышла новая
-версия» с кнопкой **«Обновить»**: она скачивает APK, а установку Android подтверждает
-сам. В первый раз Android попросит разрешить приложению устанавливать обновления.
-Проверить вручную можно в разделе «Обновление» внизу экрана.
-
-Репозиторий приватный, поэтому нужен **токен GitHub только для чтения** (один раз,
-раздел «Обновление» → «Токен GitHub»): github.com → Settings → Developer settings →
-Personal access tokens → Fine-grained tokens. Токен от «Дубликатов» можно расширить
-(Edit → Repository access → добавить bluesky-threader) или создать новый: Only select
-repositories → bluesky-threader, Permissions → Contents: Read-only. Токен хранится
-только в приложении и отправляется только на api.github.com. Без токена кнопка
-открывает страницу загрузки в браузере.
+Приложение обновляется само. При запуске (не чаще раза в 6 часов) оно проверяет релиз
+`latest` и, если вышла новая сборка, показывает вверху «Вышла новая версия» с кнопкой
+**«Обновить»**: она скачивает APK, а установку Android подтверждает сам. В первый раз
+Android попросит разрешить приложению устанавливать обновления. Проверить вручную можно
+в разделе «Обновление» внизу экрана. Вход в Bluesky и черновик при обновлении сохраняются.
 
 ## Вход: пароль приложения
 
@@ -78,8 +81,14 @@ repositories → bluesky-threader, Permissions → Contents: Read-only. Токе
   (`com.atproto.repo.deleteRecord`). `PostLink.java` разбирает ссылку на пост (тесты).
 - `Creds.java` — имя и пароль приложения (AES-GCM, ключ в Android Keystore).
 - `Updater.java`, `InstallReceiver.java` — обновление из релиза `latest` (номер сборки
-  в названии релиза = versionCode приложения).
+  в названии релиза = versionCode приложения; GitHub API без входа).
 - `MainActivity.java` — окно с интерфейсом `app/src/main/assets/index.html`.
 - Сборка: `.github/workflows/build.yml` (тесты, APK, релиз `latest`; номер сборки =
-  100 + номер запуска). Ключ подписи лежит в репозитории (`app/threader.keystore`),
-  чтобы каждая новая версия ставилась поверх старой.
+  100 + номер запуска). Ключ подписи — `app/release.jks`, его длинный случайный пароль —
+  только в секрете репозитория `SIGNING_PASSWORD`, поэтому подписать APK, который встанет
+  поверх этого приложения, может только эта сборка. Без пароля (форк, своя сборка) APK
+  подписывается отладочным ключом Android.
+
+## Лицензия
+
+MIT — см. [LICENSE](LICENSE).

@@ -24,7 +24,13 @@ jobs:
       - name: Build number
         run: echo "VERSION_CODE=$((100 + ${{ github.run_number }}))" >> "$GITHUB_ENV"
       - name: Test and build the APK
+        env:
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
         run: |
+          if [ -z "$SIGNING_PASSWORD" ] && [ "${{ github.event_name }}" = push ] && [ "${{ github.repository }}" = Moecus/bluesky-threader ]; then
+            echo "::error::Нет секрета SIGNING_PASSWORD (Settings → Secrets and variables → Actions): без него APK подписан не тем ключом и не встанет поверх установленного."
+            exit 1
+          fi
           gradle --no-daemon testReleaseUnitTest assembleRelease
           cp app/build/outputs/apk/release/app-release.apk Threader.apk
       - uses: actions/upload-artifact@v4
@@ -32,7 +38,7 @@ jobs:
           name: Threader-apk
           path: Threader.apk
       - name: Publish for download on the phone
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'Moecus/bluesky-threader'
         env:
           GH_TOKEN: ${{ github.token }}
         # The release is updated in place (tag moved, APK replaced), never deleted first:

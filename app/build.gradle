@@ -18,13 +18,14 @@ android {
     }
 
     signingConfigs {
-        // One key in the repository: Android installs an update only if it is signed with the
-        // same key as the installed app. Not for Google Play.
-        shared {
-            storeFile file('threader.keystore')
-            storePassword 'threader'
+        // The key that signs the APKs on the release page. The key file is in the repository,
+        // its password is not: CI gets it from the repository secret SIGNING_PASSWORD (a long
+        // random one), so nobody else can sign an APK that installs over this app.
+        release {
+            storeFile file('release.jks')
+            storePassword System.getenv('SIGNING_PASSWORD')
             keyAlias 'threader'
-            keyPassword 'threader'
+            keyPassword System.getenv('SIGNING_PASSWORD')
         }
     }
 
@@ -33,10 +34,8 @@ android {
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-            signingConfig signingConfigs.shared
-        }
-        debug {
-            signingConfig signingConfigs.shared
+            // Without the password (a fork, a computer): Android's debug key, so it still builds.
+            signingConfig System.getenv('SIGNING_PASSWORD') ? signingConfigs.release : signingConfigs.debug
         }
     }
     compileOptions {

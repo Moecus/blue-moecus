@@ -298,31 +298,14 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String updateState() throws JSONException {
             return new JSONObject().put("current", Updater.currentVersion(MainActivity.this))
-                    .put("token", !Updater.token(MainActivity.this).isEmpty())
                     .put("state", Updater.state).put("message", Updater.message).put("progress", Updater.progress)
                     .put("available", Updater.available).toString();
         }
 
-        @JavascriptInterface
-        public void saveToken(String token) {
-            Updater.saveToken(MainActivity.this, token);
-            Updater.state = "";
-            Updater.message = "";
-            Updater.check(MainActivity.this);
-        }
-
-        @JavascriptInterface
-        public void forgetToken() {
-            Updater.saveToken(MainActivity.this, "");
-            Updater.state = "";
-            Updater.message = "";
-        }
-
-        /** Looks for a newer build now; without a token, opens the download page. */
+        /** Looks for a newer build now. */
         @JavascriptInterface
         public void checkUpdate() {
-            if (Updater.token(MainActivity.this).isEmpty()) runOnUiThread(() -> openOutside(Updater.PAGE));
-            else Updater.check(MainActivity.this);
+            Updater.check(MainActivity.this);
         }
 
         /** Downloads and installs the newer build found. */
