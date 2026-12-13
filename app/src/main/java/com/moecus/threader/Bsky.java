@@ -27,13 +27,14 @@ final class Bsky {
     static final String ENTRYWAY = "https://bsky.social";
 
     static final class Session {
-        final String pds, did, handle, accessJwt;
+        final String pds, did, handle, accessJwt, refreshJwt;
 
-        Session(String pds, String did, String handle, String accessJwt) {
+        Session(String pds, String did, String handle, String accessJwt, String refreshJwt) {
             this.pds = pds;
             this.did = did;
             this.handle = handle;
             this.accessJwt = accessJwt;
+            this.refreshJwt = refreshJwt;
         }
     }
 
@@ -63,10 +64,18 @@ final class Bsky {
     /** An error Bluesky answered with, put in words for the user. */
     static final class Failure extends IOException {
         final int status;
+        /** Bluesky's own name for the error, such as ExpiredToken. */
+        final String error;
 
-        Failure(int status, String message) {
+        Failure(int status, String error, String message) {
             super(message);
             this.status = status;
+            this.error = error;
+        }
+
+        /** The session's token is no longer taken: sign in again. */
+        boolean expired() {
+            return status == 401 || error.equals("ExpiredToken") || error.equals("InvalidToken");
         }
     }
 
@@ -78,20 +87,38 @@ final class Bsky {
         try {
             JSONObject body = new JSONObject().put("identifier", identifier).put("password", appPassword.trim());
             JSONObject r = call("POST", ENTRYWAY + "/xrpc/com.atproto.server.createSession", null, body);
-            String pds = ENTRYWAY;
-            JSONArray services = r.optJSONObject("didDoc") == null ? null : r.getJSONObject("didDoc").optJSONArray("service");
-            if (services != null) {
-                for (int i = 0; i < services.length(); i++) {
-                    JSONObject s = services.getJSONObject(i);
-                    if (s.optString("id").endsWith("#atproto_pds") && s.optString("serviceEndpoint").startsWith("https://")) {
-                        pds = s.getString("serviceEndpoint");
-                    }
-                }
-            }
-            return new Session(pds, r.getString("did"), r.getString("handle"), r.getString("accessJwt"));
+            return session(r, ENTRYWAY);
         } catch (JSONException e) {
             throw new IOException("Bluesky ответил непонятно: " + e.getMessage(), e);
         }
+    }
+
+    /**
+     * A new pair of tokens for a session, without the password (the refresh token lasts about
+     * two months; signing in with the password each time is limited by Bluesky).
+     */
+    static Session refresh(String pds, String refreshJwt) throws IOException {
+        try {
+            JSONObject r = call("POST", pds + "/xrpc/com.atproto.server.refreshSession", refreshJwt, null);
+            return session(r, pds);
+        } catch (JSONException e) {
+            throw new IOException("Bluesky ответил непонятно: " + e.getMessage(), e);
+        }
+    }
+
+    private static Session session(JSONObject r, String fallbackPds) throws JSONException {
+        String pds = fallbackPds;
+        JSONArray services = r.optJSONObject("didDoc") == null ? null : r.getJSONObject("didDoc").optJSONArray("service");
+        if (services != null) {
+            for (int i = 0; i < services.length(); i++) {
+                JSONObject s = services.getJSONObject(i);
+                if (s.optString("id").endsWith("#atproto_pds") && s.optString("serviceEndpoint").startsWith("https://")) {
+                    pds = s.getString("serviceEndpoint");
+                }
+            }
+        }
+        return new Session(pds, r.getString("did"), r.getString("handle"), r.getString("accessJwt"),
+                r.optString("refreshJwt", ""));
     }
 
     /** Posts {@code text}; as a reply when {@code root} and {@code parent} are given. */
@@ -314,7 +341,7 @@ final class Bsky {
         } else {
             words = "Bluesky ответил ошибкой " + code + (message.isEmpty() ? (error.isEmpty() ? "" : ": " + error) : ": " + message);
         }
-        return new Failure(code, words);
+        return new Failure(code, error, words);
     }
 
     private static String read(InputStream in) throws IOException {

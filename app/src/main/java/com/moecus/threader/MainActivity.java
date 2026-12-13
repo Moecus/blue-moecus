@@ -9,6 +9,7 @@ import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.PowerManager;
 import android.provider.Settings;
 import android.view.View;
 import android.view.WindowInsets;
@@ -118,6 +119,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         Updater.checkQuietly(this);
+        worker.execute(() -> Queue.refresh(this)); // e.g. after the phone restarted
         js("window.app && app.onResume && app.onResume()");
     }
 
@@ -198,6 +200,7 @@ public class MainActivity extends Activity {
                 try {
                     Bsky.Session s = Bsky.login(identifier, password);
                     Creds.save(MainActivity.this, s.handle, password.trim());
+                    Sessions.keep(MainActivity.this, s);
                     js("app.onLogin(true," + JSONObject.quote(s.handle) + ")");
                 } catch (Exception e) {
                     js("app.onLogin(false," + JSONObject.quote(message(e)) + ")");
@@ -223,21 +226,19 @@ public class MainActivity extends Activity {
                 int i = from;
                 try {
                     JSONArray list = new JSONArray(posts);
-                    String password = Creds.password(MainActivity.this);
-                    if (password == null) throw new IOException("Сначала войдите в аккаунт Bluesky.");
-                    Bsky.Session s = Bsky.login(Creds.handle(MainActivity.this), password);
+                    Bsky.Session[] s = {Sessions.get(MainActivity.this)};
                     Bsky.Ref first = root.isEmpty() ? null : Bsky.Ref.of(new JSONObject(root));
                     Bsky.Ref last = parent.isEmpty() ? null : Bsky.Ref.of(new JSONObject(parent));
                     for (; i < list.length(); i++) {
                         if (stop) throw new IOException("Остановлено.");
                         if (i > from) Thread.sleep(1200); // keeps the posts apart in time and in order
-                        Bsky.Ref ref = Bsky.post(s, list.getString(i), lang, first, last);
+                        Bsky.Ref ref = Sessions.post(MainActivity.this, s, list.getString(i), lang, first, last);
                         if (first == null) first = ref;
                         last = ref;
                         js("app.onPosted(" + i + "," + JSONObject.quote(ref.json().toString()) + ","
-                                + JSONObject.quote(first.web(s.handle)) + ")");
+                                + JSONObject.quote(first.web(s[0].handle)) + ")");
                     }
-                    js("app.onPublishDone(" + JSONObject.quote(first == null ? "" : first.web(s.handle)) + ")");
+                    js("app.onPublishDone(" + JSONObject.quote(first == null ? "" : first.web(s[0].handle)) + ")");
                 } catch (Exception e) {
                     js("app.onPublishError(" + i + "," + JSONObject.quote(message(e)) + ")");
                 }
@@ -276,7 +277,13 @@ public class MainActivity extends Activity {
                     Bsky.Session s = session();
                     for (i = list.length() - 1; i >= 0; i--) {
                         if (stop) throw new IOException("Остановлено.");
-                        Bsky.delete(s, list.getString(i));
+                        try {
+                            Bsky.delete(s, list.getString(i));
+                        } catch (Bsky.Failure f) {
+                            if (!f.expired()) throw f;
+                            s = Sessions.fresh(MainActivity.this);
+                            Bsky.delete(s, list.getString(i));
+                        }
                         js("app.onDeleted(" + i + ")");
                         Thread.sleep(300);
                     }
@@ -288,9 +295,111 @@ public class MainActivity extends Activity {
         }
 
         private Bsky.Session session() throws IOException {
-            String password = Creds.password(MainActivity.this);
-            if (password == null) throw new IOException("Сначала войдите в аккаунт Bluesky.");
-            return Bsky.login(Creds.handle(MainActivity.this), password);
+            return Sessions.get(MainActivity.this);
+        }
+
+        // -- the queue (Queue.java) -------------------------------------------------------
+
+        /** The queue and what may keep it from posting on time. */
+        @JavascriptInterface
+        public String queueState() throws JSONException {
+            JSONObject q = Queue.load(MainActivity.this);
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            return new JSONObject().put("queue", q).put("now", System.currentTimeMillis())
+                    .put("exact", Queue.exact(MainActivity.this))
+                    .put("battery", pm != null && pm.isIgnoringBatteryOptimizations(getPackageName()))
+                    .put("notify", Notifier.allowed(MainActivity.this)).toString();
+        }
+
+        /** The text cut at "===" lines into items, each one post or a thread. */
+        @JavascriptInterface
+        public String splitMany(String text, boolean numbered) {
+            JSONArray out = new JSONArray();
+            for (java.util.List<String> posts : Splitter.splitMany(text, numbered)) out.put(new JSONArray(posts));
+            return out.toString();
+        }
+
+        @JavascriptInterface
+        public void queueAdd(String groups, String lang) throws JSONException {
+            Queue.add(MainActivity.this, new JSONArray(groups), lang);
+        }
+
+        @JavascriptInterface
+        public void queueRemove(long id) throws JSONException {
+            Queue.remove(MainActivity.this, id);
+        }
+
+        @JavascriptInterface
+        public void queueMove(long id, int dir) throws JSONException {
+            Queue.move(MainActivity.this, id, dir);
+        }
+
+        @JavascriptInterface
+        public void queueEdit(long id, String posts) throws JSONException {
+            Queue.edit(MainActivity.this, id, new JSONArray(posts));
+        }
+
+        @JavascriptInterface
+        public void queueRetry(long id) throws JSONException {
+            Queue.retry(MainActivity.this, id);
+        }
+
+        /** Publishes this item now; answers app.onQueue() when done. */
+        @JavascriptInterface
+        public void queueNow(long id) throws JSONException {
+            Queue.now(MainActivity.this, id);
+            worker.execute(() -> {
+                Queue.runDue(MainActivity.this);
+                js("app.onQueue && app.onQueue()");
+            });
+        }
+
+        @JavascriptInterface
+        public void queueSettings(String settings) throws JSONException {
+            Queue.settings(MainActivity.this, new JSONObject(settings));
+        }
+
+        @JavascriptInterface
+        public void queuePause(boolean paused) throws JSONException {
+            Queue.pause(MainActivity.this, paused);
+        }
+
+        @JavascriptInterface
+        public void queueClearDone() throws JSONException {
+            Queue.clearDone(MainActivity.this);
+        }
+
+        /** Android 12+: the settings page "Будильники и напоминания" for this app. */
+        @JavascriptInterface
+        public void askExact() {
+            if (Build.VERSION.SDK_INT >= 31) {
+                runOnUiThread(() -> openSettings(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM));
+            }
+        }
+
+        /** Android asks whether the app may work without battery saving. */
+        @JavascriptInterface
+        public void askBattery() {
+            runOnUiThread(() -> openSettings(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS));
+        }
+
+        @JavascriptInterface
+        public void askNotify() {
+            runOnUiThread(() -> {
+                if (Build.VERSION.SDK_INT >= 33
+                        && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                        && shouldAskNotify()) {
+                    requestPermissions(new String[] {android.Manifest.permission.POST_NOTIFICATIONS}, 1);
+                } else {
+                    // Asked before and refused, or turned off: the app's notification settings.
+                    try {
+                        startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()));
+                    } catch (ActivityNotFoundException e) {
+                        // no such page
+                    }
+                }
+            });
         }
 
         // -- updates ---------------------------------------------------------------------
@@ -339,6 +448,30 @@ public class MainActivity extends Activity {
             shared = null;
             return t == null ? "" : t;
         }
+    }
+
+    private void openSettings(String action) {
+        try {
+            startActivity(new Intent(action, Uri.parse("package:" + getPackageName())));
+        } catch (ActivityNotFoundException e) {
+            // no such page on this phone
+        }
+    }
+
+    /** The first request, or Android still lets the app ask (not refused twice). */
+    private boolean shouldAskNotify() {
+        android.content.SharedPreferences p = getSharedPreferences("settings", MODE_PRIVATE);
+        if (!p.getBoolean("asked_notify", false)) {
+            p.edit().putBoolean("asked_notify", true).apply();
+            return true;
+        }
+        return shouldShowRequestPermissionRationale(android.Manifest.permission.POST_NOTIFICATIONS);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        js("app.onQueue && app.onQueue()");
     }
 
     private static String message(Exception e) {

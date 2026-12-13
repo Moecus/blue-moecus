@@ -142,6 +142,16 @@ public class SplitterTest {
         }
     }
 
+    @Test
+    public void splitManyMakesItems() {
+        String longOne = "Длинное предложение для треда. ".repeat(15);
+        List<List<String>> items = Splitter.splitMany("Первый пост.\n===\n" + longOne + "\n===\n\n===\nТретий.", false);
+        assertEquals(3, items.size());
+        assertEquals(List.of("Первый пост."), items.get(0));
+        assertTrue(items.get(1).size() > 1);
+        assertEquals(List.of("Третий."), items.get(2));
+    }
+
     private static String words(String s) {
         return String.join(" ", s.trim().split("\\s+"));
     }

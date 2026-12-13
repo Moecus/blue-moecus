@@ -7,6 +7,16 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Installing its own update from GitHub (Updater.java); Android asks the user every time. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- The queue (Queue.java): an alarm at each planned time, also when the app is closed;
+         at the exact minute if the user allows it (Android 12+ asks once). -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- Alarms do not survive a restart of the phone: set again after it. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- "Опубликован пост из очереди" (Android 13+ asks once). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Lets the user exempt the app from battery saving, so the queue posts on time at night. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <application
         android:label="Blue Moecus"
         android:icon="@mipmap/ic_launcher"
@@ -31,5 +41,14 @@
             </intent-filter>
         </activity>
         <receiver android:name=".InstallReceiver" android:exported="false" />
+        <!-- The queue's alarm, and the system's news that alarms must be set again. -->
+        <receiver android:name=".QueueReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

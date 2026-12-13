@@ -36,6 +36,20 @@ ol.steps{margin:6px 0;padding-left:20px}ol.steps li{margin:3px 0}
 #publishbar{position:sticky;bottom:0;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px;margin-top:10px}
 a{color:var(--a)}
 summary{cursor:pointer;font-size:16px}
+.tabs{display:flex;gap:6px;margin:0 0 12px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:4px}
+.tabs button{flex:1;background:transparent;color:var(--muted);border:0;padding:9px 6px}
+.tabs button.on{background:var(--card2);color:var(--text)}
+.qitem{background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:10px}
+.qitem .when{font-size:13px;color:var(--a);font-weight:600;margin-bottom:4px}
+.qitem .txt{white-space:pre-wrap;overflow-wrap:anywhere}
+.qitem .more{font-size:13px;color:var(--muted);margin-top:4px}
+.qitem .tools{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}.qitem .tools button{padding:6px 10px;font-size:13px}
+.qitem.err{border-color:var(--red)}.qitem.busy{border-color:var(--a)}
+.warn{border:1px solid var(--warn);border-radius:10px;padding:8px;margin-top:8px;font-size:13px}
+.warn button{margin-top:6px;padding:6px 10px;font-size:13px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0}
+.row input[type=number]{width:80px}.row input[type=time]{width:auto}.row input[type=datetime-local]{width:auto}
+input[type=number],input[type=time],input[type=datetime-local]{background:var(--card2);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:8px;font:inherit;color-scheme:dark}
 .preview-box{background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:10px;margin:6px 0 10px}
 .small.err{color:var(--red)}.small.ok{color:var(--ok)}
 </style>
@@ -70,6 +84,9 @@ summary{cursor:pointer;font-size:16px}
   <button class="outline" id="logout">Выйти</button>
 </div>
 
+<div class="tabs"><button data-tab="thread" class="on">Тред</button><button data-tab="queue">Очередь <span id="q-badge"></span></button></div>
+
+<section id="tab-thread">
 <!-- Text -->
 <div class="card" id="write-card">
   <h2>Текст</h2>
@@ -93,6 +110,7 @@ summary{cursor:pointer;font-size:16px}
     <div class="bar hidden" id="bar"><i style="width:0"></i></div>
     <div class="flex">
       <button id="publish" class="grow">Опубликовать</button>
+      <button id="to-queue" class="outline">В очередь</button>
       <button id="stop" class="danger hidden">Остановить</button>
       <button id="open" class="outline hidden">Открыть тред</button>
       <button id="new" class="outline hidden">Новый тред</button>
@@ -100,6 +118,46 @@ summary{cursor:pointer;font-size:16px}
     </div>
   </div>
 </div>
+
+</section>
+
+<!-- The queue: posts published later, on a schedule (Queue.java) -->
+<section id="tab-queue" class="hidden">
+  <div class="card">
+    <div class="flex"><div class="grow" id="q-summary"></div><button class="outline" id="q-pause">Пауза</button></div>
+    <div id="q-warnings"></div>
+  </div>
+
+  <div class="card">
+    <h2>Добавить в очередь</h2>
+    <textarea id="q-text" style="min-height:140px" placeholder="Текст поста…"></textarea>
+    <div class="small" style="margin:6px 0">Несколько постов сразу: разделите их строкой <code>===</code>. Пост длиннее 300 знаков станет тредом (с «…» на разрывах), он выйдет целиком в своё время. Язык постов — как на вкладке «Тред».</div>
+    <label class="check"><input type="checkbox" id="q-numbered"> Нумеровать посты в тредах (1/N)</label>
+    <div class="flex"><button id="q-add">Добавить</button><span class="small" id="q-add-info"></span></div>
+  </div>
+
+  <details class="card" id="q-sched">
+    <summary><b>Расписание</b> <span class="small" id="q-sched-sum"></span></summary>
+    <div class="row"><label class="check" style="margin:0"><input type="radio" name="q-mode" value="every"> Через промежуток:</label>
+      каждые <input type="number" id="q-every" min="1" value="1"> <select id="q-unit"><option value="1">минут</option><option value="60" selected>часов</option><option value="1440">дней</option></select></div>
+    <div class="row"><label class="check" style="margin:0"><input type="radio" name="q-mode" value="spread"> Равномерно до:</label>
+      <input type="datetime-local" id="q-end"></div>
+    <div class="row">Начать не раньше: <input type="datetime-local" id="q-start"> <button class="outline" id="q-start-now" style="padding:6px 10px;font-size:13px">сейчас</button></div>
+    <div class="row"><label class="check" style="margin:0"><input type="checkbox" id="q-window"> Только с</label>
+      <input type="time" id="q-from" value="09:00"> до <input type="time" id="q-to" value="23:00"></div>
+    <div class="small">Например, с 22:00 до 06:00 — только ночью.</div>
+    <div class="row">Время: <select id="q-jitter"><option value="0">точно по расписанию</option><option value="10">немного случайно (±10%)</option><option value="25">заметно случайно (±25%)</option></select></div>
+    <button id="q-save">Сохранить расписание</button>
+  </details>
+
+  <div id="q-list"></div>
+
+  <details class="card hidden" id="q-done-card">
+    <summary><b>Опубликовано</b> <span class="small" id="q-done-count"></span></summary>
+    <div id="q-done" style="margin-top:8px"></div>
+    <button class="outline" id="q-clear">Очистить список</button>
+  </details>
+</section>
 
 <details class="card" id="del-card">
   <summary><b>Удалить опубликованный тред</b></summary>
@@ -284,6 +342,7 @@ function renderBar(msg, cls) {
   const bad = st.posts.findIndex(p => { const k = A.length(p); return k > LIMIT || k === 0; });
   const logged = !!A.account();
   $('publish').classList.toggle('hidden', busy || st.done);
+  $('to-queue').classList.toggle('hidden', busy || st.done || st.posted.some(Boolean));
   $('stop').classList.toggle('hidden', !busy);
   $('open').classList.toggle('hidden', !st.link);
   $('new').classList.toggle('hidden', busy || !st.posted.length);
@@ -291,6 +350,7 @@ function renderBar(msg, cls) {
   $('bar').classList.toggle('hidden', !busy && !st.posted.length);
   $('bar').firstChild.style.width = (100 * st.posted.filter(Boolean).length / n) + '%';
   $('publish').disabled = !logged || bad >= 0;
+  $('to-queue').disabled = bad >= 0;
   $('publish').textContent = from > 0 ? 'Продолжить с поста ' + (from + 1) : 'Опубликовать тред (' + n + ')';
   if (msg !== undefined) { s.textContent = msg; s.className = 'small ' + (cls || ''); return; }
   s.className = 'small';
@@ -447,7 +507,236 @@ $('upd-check').onclick = () => { updHidden = false; A.checkUpdate(); setTimeout(
 app.onResume = drawUpdate;
 setInterval(drawUpdate, 1000);
 
+
+// ---- tabs ----
+let tab = 'thread';
+function showTab(name) {
+  tab = name;
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
+  $('tab-thread').classList.toggle('hidden', name !== 'thread');
+  $('tab-queue').classList.toggle('hidden', name !== 'queue');
+  try { localStorage.setItem('threader-tab', name); } catch (e) {}
+  if (name === 'queue') drawQueue();
+}
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
+
+// ---- the queue ----
+let Q = null;
+const pad = n => String(n).padStart(2, '0');
+function when(t, now) {
+  const d = new Date(t), today = new Date(now);
+  const day0 = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day0(d) - day0(today)) / 864e5);
+  const hm = pad(d.getHours()) + ':' + pad(d.getMinutes());
+  if (diff === 0) return 'сегодня в ' + hm;
+  if (diff === 1) return 'завтра в ' + hm;
+  if (diff === -1) return 'вчера в ' + hm;
+  return d.toLocaleDateString('ru-RU', {weekday: 'short', day: 'numeric', month: 'short'}) + ' в ' + hm;
+}
+function localInput(t) { if (!t) return ''; const d = new Date(t); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+function fromInput(v) { return v ? new Date(v).getTime() : 0; }
+function minutes(v) { const [h, m] = (v || '0:0').split(':').map(Number); return h * 60 + m; }
+function hhmm(m) { return pad(Math.floor(m / 60) % 24) + ':' + pad(m % 60); }
+function call(f) { try { f(); } catch (e) { alert('Не получилось: ' + e.message); } drawQueue(); }
+
+function drawQueue() {
+  const S = JSON.parse(A.queueState());
+  Q = S.queue;
+  const items = Q.items || [], set = Q.settings || {};
+  const waiting = items.filter(i => i.status === 'wait' || i.status === 'posting');
+  const done = items.filter(i => i.status === 'done').reverse();
+  const failed = items.filter(i => i.status === 'error');
+  $('q-badge').textContent = waiting.length ? '(' + waiting.length + ')' : '';
+  if (tab !== 'queue') return;
+
+  // summary
+  let sum;
+  if (!waiting.length) sum = 'Очередь пуста.';
+  else {
+    const next = waiting.filter(i => i.status === 'wait').map(i => i.at).sort((a, b) => a - b)[0];
+    sum = 'Ждут: <b>' + waiting.length + '</b>. ' + (Q.paused ? '<b>На паузе.</b>' : next ? 'Следующий — <b>' + when(next, S.now) + '</b>.' : '');
+  }
+  $('q-summary').innerHTML = sum;
+  $('q-pause').textContent = Q.paused ? 'Продолжить' : 'Пауза';
+  $('q-pause').classList.toggle('hidden', !waiting.length && !Q.paused);
+
+  // what may keep the queue from posting on time
+  const w = $('q-warnings'); w.innerHTML = '';
+  const warn = (text, label, f) => { const d = document.createElement('div'); d.className = 'warn'; d.textContent = text; if (label) { const b = btn(label, f); d.append(document.createElement('br'), b); } w.append(d); };
+  if (waiting.length) {
+    if (!A.account()) warn('Вы не вошли в Bluesky: публиковать будет некому. Войдите вверху.');
+    if (!S.battery) warn('Android может откладывать фоновую работу, чтобы беречь батарею, особенно ночью: посты будут выходить с опозданием. Разрешите приложению работать без ограничений.', 'Разрешить работу в фоне', () => A.askBattery());
+    if (!S.exact) warn('Время будет примерным (Android может сдвинуть публикацию на несколько минут). Для точного времени разрешите «Будильники и напоминания».', 'Разрешить точное время', () => A.askExact());
+    if (!S.notify) warn('Уведомления выключены: вы не узнаете, что пост вышел или не смог выйти.', 'Включить уведомления', () => A.askNotify());
+    warn('Посты публикует этот телефон: в нужное время он должен быть включён и с интернетом. Если телефон был выключен, пропущенные посты выйдут, когда он включится, с прежним промежутком.');
+  }
+
+  // schedule form (only when the user is not editing it)
+  if (!$('q-sched').open || !$('q-sched').dataset.filled) fillSchedule(set);
+  $('q-sched-sum').textContent = scheduleText(set);
+
+  // waiting items
+  const list = $('q-list'); list.innerHTML = '';
+  if (waiting.length || failed.length) { const h = document.createElement('h2'); h.textContent = 'В очереди'; list.append(h); }
+  failed.concat(waiting).forEach(it => list.append(itemCard(it, S.now, waiting.filter(x => x.status === 'wait'))));
+
+  // published
+  $('q-done-card').classList.toggle('hidden', !done.length);
+  $('q-done-count').textContent = done.length ? '(' + done.length + ')' : '';
+  const dl = $('q-done'); dl.innerHTML = '';
+  done.slice(0, 50).forEach(it => {
+    const d = document.createElement('div'); d.className = 'qitem';
+    d.innerHTML = '<div class="when"></div><div class="txt"></div><div class="tools"></div>';
+    d.querySelector('.when').textContent = '✓ ' + when(it.postedAt, S.now) + (it.posts.length > 1 ? ' · тред из ' + it.posts.length : '');
+    d.querySelector('.txt').textContent = short(it.posts[0]);
+    if (it.link) d.querySelector('.tools').append(btn('Открыть', () => A.open(it.link)));
+    dl.append(d);
+  });
+}
+function short(t) { t = t || ''; return t.length > 220 ? t.slice(0, 220) + '…' : t; }
+
+function itemCard(it, now, waitingOrder) {
+  const d = document.createElement('div');
+  d.className = 'qitem' + (it.status === 'error' ? ' err' : it.status === 'posting' ? ' busy' : '');
+  d.innerHTML = '<div class="when"></div><div class="txt"></div><div class="more"></div><div class="tools"></div>';
+  const n = it.posts.length, outCount = (it.refs || []).length;
+  let head;
+  if (it.status === 'posting') head = 'публикуется…';
+  else if (it.status === 'error') head = '✗ не опубликован';
+  else head = (it.now ? 'сейчас' : when(it.at, now));
+  if (n > 1) head += ' · тред из ' + n + (outCount ? ', вышло ' + outCount : '');
+  d.querySelector('.when').textContent = head;
+  d.querySelector('.txt').textContent = short(it.posts[0]);
+  const more = [];
+  if (n > 1) more.push('+ ещё ' + (n - 1) + ' ' + plural(n - 1) + ' треда');
+  if (it.error) more.push((it.status === 'error' ? 'Ошибка: ' : 'Не получилось, ещё попытка: ') + it.error);
+  d.querySelector('.more').textContent = more.join('\n');
+  d.querySelector('.more').style.whiteSpace = 'pre-wrap';
+  if (it.error) d.querySelector('.more').style.color = 'var(--red)';
+  const t = d.querySelector('.tools');
+  const idx = waitingOrder.indexOf(it);
+  if (it.status === 'wait') {
+    if (idx > 0) t.append(btn('↑', () => call(() => A.queueMove(it.id, -1))));
+    if (idx >= 0 && idx < waitingOrder.length - 1) t.append(btn('↓', () => call(() => A.queueMove(it.id, 1))));
+    t.append(btn('Опубликовать сейчас', () => {
+      if (!A.account()) { alert('Сначала войдите в Bluesky.'); return; }
+      if (!confirm('Опубликовать сейчас' + (n > 1 ? ' тред из ' + n + ' ' + plural(n, 1) : '') + '?')) return;
+      call(() => A.queueNow(it.id));
+    }));
+    if (!outCount) t.append(btn('Изменить', () => editItem(d, it)));
+  }
+  if (it.status === 'error') t.append(btn('Повторить', () => call(() => A.queueRetry(it.id))));
+  if (it.status !== 'posting') t.append(btn('Удалить', () => {
+    if (confirm('Удалить из очереди' + (outCount ? ' (уже вышедшие посты треда останутся в Bluesky)' : '') + '?')) call(() => A.queueRemove(it.id));
+  }));
+  return d;
+}
+
+// Editing an item: its posts in one box, "===" between posts of a thread.
+function editItem(card, it) {
+  const t = card.querySelector('.tools'), txt = card.querySelector('.txt');
+  const ta = document.createElement('textarea');
+  ta.value = it.posts.join('\n===\n');
+  ta.style.minHeight = '140px';
+  txt.replaceWith(ta);
+  card.querySelector('.more').textContent = it.posts.length > 1 ? 'Посты треда разделены строкой ===. Слишком длинный пост сам разделится.' : 'Если текст длиннее 300 знаков, пост станет тредом.';
+  t.innerHTML = '';
+  t.append(btn('Сохранить', () => {
+    const posts = [];
+    ta.value.split(/\n[ \t]*===[ \t]*\n/).forEach(p => { if (p.trim()) JSON.parse(A.split(p, false)).forEach(x => posts.push(x)); });
+    if (!posts.length) { alert('Пусто: чтобы убрать пост, нажмите «Удалить».'); return; }
+    call(() => A.queueEdit(it.id, JSON.stringify(posts)));
+  }), btn('Отмена', () => drawQueue()));
+}
+
+// adding
+function addInfo() {
+  const v = $('q-text').value;
+  if (!v.trim()) { $('q-add-info').textContent = ''; return []; }
+  const groups = JSON.parse(A.splitMany(v, $('q-numbered').checked));
+  const threads = groups.filter(g => g.length > 1).length;
+  $('q-add-info').textContent = 'Будет ' + groups.length + ' ' + plural(groups.length) + (threads ? ', из них тредов: ' + threads : '');
+  return groups;
+}
+$('q-text').oninput = () => { try { localStorage.setItem('threader-qtext', $('q-text').value); } catch (e) {} addInfo(); };
+$('q-numbered').onchange = addInfo;
+try { $('q-text').value = localStorage.getItem('threader-qtext') || ''; } catch (e) {}
+$('q-add').onclick = () => {
+  const groups = addInfo();
+  if (!groups.length) { alert('Напишите текст поста.'); return; }
+  call(() => A.queueAdd(JSON.stringify(groups), st.lang));
+  $('q-text').value = ''; try { localStorage.removeItem('threader-qtext'); } catch (e) {}
+  addInfo();
+  firstQueueHints();
+};
+$('to-queue').onclick = () => {
+  if (!st.posts || !st.posts.length) return;
+  if (!confirm('Добавить этот тред (' + st.posts.length + ' ' + plural(st.posts.length) + ') в очередь? Он выйдет целиком в своё время по расписанию очереди.')) return;
+  call(() => A.queueAdd(JSON.stringify([st.posts]), st.lang));
+  st.posts = null; st.posted = []; st.link = ''; st.done = false; save(); render();
+  showTab('queue'); firstQueueHints();
+};
+// The first time something is queued: notifications (Android 13+ asks).
+function firstQueueHints() {
+  try { if (localStorage.getItem('threader-qhint')) return; localStorage.setItem('threader-qhint', '1'); } catch (e) {}
+  const S = JSON.parse(A.queueState());
+  if (!S.notify) A.askNotify();
+}
+
+$('q-pause').onclick = () => call(() => A.queuePause(!Q.paused));
+$('q-clear').onclick = () => { if (confirm('Убрать опубликованные из списка? В Bluesky они останутся.')) call(() => A.queueClearDone()); };
+
+// schedule
+function fillSchedule(set) {
+  const mode = set.mode || 'every';
+  document.querySelectorAll('input[name=q-mode]').forEach(r => r.checked = r.value === mode);
+  const every = Math.round((set.everyMs || 3600000) / 60000);
+  const unit = every % 1440 === 0 ? 1440 : every % 60 === 0 ? 60 : 1;
+  $('q-unit').value = String(unit); $('q-every').value = every / unit;
+  $('q-end').value = localInput(set.endAt);
+  $('q-start').value = set.startAt > Date.now() ? localInput(set.startAt) : '';
+  $('q-window').checked = !!set.window;
+  $('q-from').value = hhmm(set.fromMin != null ? set.fromMin : 540);
+  $('q-to').value = hhmm(set.toMin != null ? set.toMin : 1380);
+  $('q-jitter').value = String(set.jitter || 0);
+  $('q-sched').dataset.filled = '1';
+}
+function scheduleText(set) {
+  let t;
+  if (set.mode === 'spread') t = set.endAt ? 'равномерно до ' + when(set.endAt, Date.now()) : 'равномерно (конец не задан)';
+  else {
+    const m = Math.round((set.everyMs || 3600000) / 60000);
+    t = 'каждые ' + (m % 1440 === 0 ? m / 1440 + ' дн.' : m % 60 === 0 ? m / 60 + ' ч' : m + ' мин');
+  }
+  if (set.window) t += ', с ' + hhmm(set.fromMin) + ' до ' + hhmm(set.toMin);
+  if (set.startAt > Date.now()) t += ', начиная ' + when(set.startAt, Date.now());
+  if (set.jitter) t += ', ±' + set.jitter + '%';
+  return '— ' + t;
+}
+$('q-start-now').onclick = () => { $('q-start').value = ''; };
+$('q-sched').addEventListener('toggle', () => { if ($('q-sched').open) fillSchedule((Q && Q.settings) || {}); });
+$('q-save').onclick = () => {
+  const mode = (document.querySelector('input[name=q-mode]:checked') || {}).value || 'every';
+  const every = Math.max(1, Number($('q-every').value) || 1) * Number($('q-unit').value);
+  const set = {mode, everyMs: every * 60000, startAt: fromInput($('q-start').value), endAt: fromInput($('q-end').value),
+    window: $('q-window').checked, fromMin: minutes($('q-from').value), toMin: minutes($('q-to').value), jitter: Number($('q-jitter').value)};
+  if (mode === 'spread' && !set.endAt) { alert('Укажите, до какого времени распределить посты.'); return; }
+  if (mode === 'spread' && set.endAt <= Math.max(Date.now(), set.startAt)) { alert('Конец должен быть позже начала и позже текущего времени.'); return; }
+  if (set.window && set.fromMin === set.toMin) { alert('Часы «с» и «до» совпадают.'); return; }
+  call(() => A.queueSettings(JSON.stringify(set)));
+  $('q-sched').open = false;
+};
+
+app.onQueue = drawQueue;
+let qTimer = null;
+function queueTimer() { if (!qTimer) qTimer = setInterval(() => { if (tab === 'queue' && !document.querySelector('.qitem textarea')) drawQueue(); }, 5000); }
+queueTimer();
+const resumeBase = app.onResume;
+app.onResume = () => { if (resumeBase) resumeBase(); drawQueue(); queueTimer(); };
+
 showAccount(); textInfo(); render(); app.onShared(); drawUpdate();
+try { showTab(localStorage.getItem('threader-tab') || 'thread'); } catch (e) { showTab('thread'); }
+addInfo(); drawQueue();
 window.addEventListener('resize', autosize);
 </script>
 </body>

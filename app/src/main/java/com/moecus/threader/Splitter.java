@@ -51,6 +51,20 @@ final class Splitter {
         return out;
     }
 
+    /**
+     * For the queue: the text cut at lines of {@link #BREAK} into separate items, each one
+     * a post or (if longer than a post) a thread of its own.
+     */
+    static List<List<String>> splitMany(String text, boolean numbered) {
+        List<List<String>> out = new ArrayList<>();
+        if (text == null) return out;
+        for (String piece : FORCED.split(text.replace("\r\n", "\n").replace('\r', '\n'))) {
+            List<String> posts = split(piece, numbered);
+            if (!posts.isEmpty()) out.add(posts);
+        }
+        return out;
+    }
+
     /** "\n" + "12/34": the room the number takes. */
     private static int suffix(int digitsI, int digitsN) {
         return 1 + digitsI + 1 + digitsN;
