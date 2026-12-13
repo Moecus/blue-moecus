@@ -1,5 +1,7 @@
 # Blue Moecus — треды для Bluesky (приложение для Android)
 
+<img src="docs/mascot.png" width="128" alt="Blue Moecus">
+
 *Android app that posts a long text to Bluesky as a thread: splits it into posts of up to
 300 characters at paragraph and sentence ends (with "…" where a sentence is cut), lets you
 review and edit every post, then publishes them as a reply chain. Can also delete a whole
@@ -88,6 +90,9 @@ Android попросит разрешить приложению устанав�
   только в секрете репозитория `SIGNING_PASSWORD`, поэтому подписать APK, который встанет
   поверх этого приложения, может только эта сборка. Без пароля (форк, своя сборка) APK
   подписывается отладочным ключом Android.
+
+Иконка — маскот Blue Moecus, нарисован для этого приложения: `docs/mascot.svg`
+(исходник), `docs/mascot.png`.
 
 ## Лицензия
 
