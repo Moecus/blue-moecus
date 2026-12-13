@@ -1,6 +1,5 @@
 package com.moecus.threader;
 
-import java.text.BreakIterator;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
@@ -57,13 +56,43 @@ final class Splitter {
         return 1 + digitsI + 1 + digitsN;
     }
 
-    /** Graphemes: what a person sees as one character (an emoji with skin tone is one). */
+    /**
+     * Graphemes: what a person sees as one character, as Bluesky counts them (an emoji with a
+     * skin tone, a flag, a family emoji, a letter with an accent mark: one each). Done by hand
+     * rather than with BreakIterator, which counts these differently from one Java to another.
+     */
     static int length(String s) {
-        BreakIterator it = BreakIterator.getCharacterInstance();
-        it.setText(s);
-        int n = 0;
-        while (it.next() != BreakIterator.DONE) n++;
+        int n = 0, i = 0, regional = 0;
+        boolean join = false;
+        while (i < s.length()) {
+            int c = s.codePointAt(i);
+            i += Character.charCount(c);
+            if (c == 0x200D) { // zero-width joiner: the next character joins this one
+                join = true;
+                continue;
+            }
+            if (join || extends_(c)) {
+                join = false;
+                continue;
+            }
+            if (c >= 0x1F1E6 && c <= 0x1F1FF) { // flags: two regional letters make one
+                if (regional++ % 2 == 1) continue;
+            } else {
+                regional = 0;
+            }
+            if (c == '\n' && n > 0 && i >= 2 && s.charAt(i - 2) == '\r') continue; // \r\n is one
+            n++;
+        }
         return n;
+    }
+
+    /** A character that belongs to the one before it. */
+    private static boolean extends_(int c) {
+        int t = Character.getType(c);
+        return t == Character.NON_SPACING_MARK || t == Character.ENCLOSING_MARK || t == Character.COMBINING_SPACING_MARK
+                || (c >= 0xFE00 && c <= 0xFE0F) // variation selectors (emoji style)
+                || (c >= 0x1F3FB && c <= 0x1F3FF) // skin tones
+                || (c >= 0xE0020 && c <= 0xE007F); // tag letters (flags of England, Scotland)
     }
 
     private static List<String> pack(String text, int limit) {
@@ -194,12 +223,13 @@ final class Splitter {
 
     /** The char offset of the first {@code n} graphemes of {@code s}. */
     private static int graphemeOffset(String s, int n) {
-        BreakIterator it = BreakIterator.getCharacterInstance();
-        it.setText(s);
         int off = 0;
-        for (int k = 0; k < n; k++) {
-            int next = it.next();
-            if (next == BreakIterator.DONE) break;
+        while (off < s.length()) {
+            int next = off + Character.charCount(s.codePointAt(off));
+            while (next < s.length() && length(s.substring(0, next + Character.charCount(s.codePointAt(next)))) == length(s.substring(0, next))) {
+                next += Character.charCount(s.codePointAt(next));
+            }
+            if (length(s.substring(0, next)) > n) break;
             off = next;
         }
         return Math.max(off, Math.min(1, s.length()));

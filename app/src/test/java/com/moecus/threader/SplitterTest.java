@@ -120,6 +120,11 @@ public class SplitterTest {
     public void emojiCountAsOne() {
         assertEquals(1, Splitter.length("👍🏽"));
         assertEquals(3, Splitter.length("а…б"));
+        assertEquals(2, Splitter.length("🇷🇺🇺🇦"));
+        assertEquals(1, Splitter.length("👨‍👩‍👧"));
+        assertEquals(1, Splitter.length("❤️"));
+        assertEquals(1, Splitter.length("й")); // и + combining breve
+        assertEquals(4, Splitter.length("ёжик"));
     }
 
     @Test
