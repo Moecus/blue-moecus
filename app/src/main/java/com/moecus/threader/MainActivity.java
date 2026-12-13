@@ -236,6 +236,55 @@ public class MainActivity extends Activity {
             });
         }
 
+        /**
+         * Finds the user's own posts of the thread {@code link} points into. Answers
+         * app.onThreadFound([{uri, text}]) or app.onDeleteError(-1, message).
+         */
+        @JavascriptInterface
+        public void findThread(String link) {
+            worker.execute(() -> {
+                try {
+                    Bsky.Session s = session();
+                    JSONArray out = new JSONArray();
+                    for (Bsky.Found f : Bsky.findThread(s, link)) out.put(new JSONObject().put("uri", f.uri).put("text", f.text));
+                    js("app.onThreadFound(" + JSONObject.quote(out.toString()) + ")");
+                } catch (Exception e) {
+                    js("app.onDeleteError(-1," + JSONObject.quote(message(e)) + ")");
+                }
+            });
+        }
+
+        /**
+         * Deletes the posts at these at:// addresses, the last one first. Answers app.onDeleted(i)
+         * after each, then app.onDeleteDone(count), or app.onDeleteError(i, message).
+         */
+        @JavascriptInterface
+        public void deleteThread(String uris) {
+            stop = false;
+            worker.execute(() -> {
+                int i = -1;
+                try {
+                    JSONArray list = new JSONArray(uris);
+                    Bsky.Session s = session();
+                    for (i = list.length() - 1; i >= 0; i--) {
+                        if (stop) throw new IOException("Остановлено.");
+                        Bsky.delete(s, list.getString(i));
+                        js("app.onDeleted(" + i + ")");
+                        Thread.sleep(300);
+                    }
+                    js("app.onDeleteDone(" + list.length() + ")");
+                } catch (Exception e) {
+                    js("app.onDeleteError(" + i + "," + JSONObject.quote(message(e)) + ")");
+                }
+            });
+        }
+
+        private Bsky.Session session() throws IOException {
+            String password = Creds.password(MainActivity.this);
+            if (password == null) throw new IOException("Сначала войдите в аккаунт Bluesky.");
+            return Bsky.login(Creds.handle(MainActivity.this), password);
+        }
+
         @JavascriptInterface
         public void stop() {
             stop = true;

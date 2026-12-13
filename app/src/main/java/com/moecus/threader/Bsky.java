@@ -118,6 +118,97 @@ final class Bsky {
         }
     }
 
+    /** Bluesky's public reading service: threads as everyone sees them, no sign-in needed. */
+    static final String APPVIEW = "https://public.api.bsky.app";
+
+    /** One post of a thread found for deletion. */
+    static final class Found {
+        final String uri, text;
+
+        Found(String uri, String text) {
+            this.uri = uri;
+            this.text = text;
+        }
+    }
+
+    /**
+     * The user's own posts of the thread that {@code link} points into: its first post and the
+     * chain of the user's replies under it (replies of other people are not the user's to
+     * delete and are left out; so is anything under them). If the link points to a post in the
+     * middle of the user's own thread, the whole thread from its first post is found.
+     */
+    static java.util.List<Found> findThread(Session s, String link) throws IOException {
+        PostLink l = PostLink.parse(link);
+        if (l == null) throw new IOException("Это не похоже на ссылку на пост Bluesky. Нужна ссылка вида https://bsky.app/profile/…/post/…");
+        String did = l.byDid() ? l.actor : resolvePublic(l.actor);
+        if (!did.equals(s.did)) throw new IOException("Это пост другого аккаунта. Удалять можно только свои посты (@" + s.handle + ").");
+        try {
+            JSONObject thread = getThread(l.uri(did));
+            // A post in the middle: start from the thread's first post if it is the user's too.
+            JSONObject record = thread.getJSONObject("post").optJSONObject("record");
+            JSONObject reply = record == null ? null : record.optJSONObject("reply");
+            if (reply != null && reply.optJSONObject("root") != null) {
+                String root = reply.getJSONObject("root").optString("uri");
+                if (root.startsWith("at://" + s.did + "/")) thread = getThread(root);
+            }
+            java.util.List<Found> out = new java.util.ArrayList<>();
+            collect(thread, s.did, out);
+            if (out.isEmpty()) throw new IOException("В этом треде нет ваших постов.");
+            return out;
+        } catch (JSONException e) {
+            throw new IOException("Bluesky ответил непонятно: " + e.getMessage(), e);
+        }
+    }
+
+    private static JSONObject getThread(String uri) throws IOException, JSONException {
+        JSONObject r = call("GET", APPVIEW + "/xrpc/app.bsky.feed.getPostThread?depth=1000&parentHeight=0&uri="
+                + URLEncoder.encode(uri, "UTF-8"), null, null);
+        JSONObject t = r.getJSONObject("thread");
+        if (!t.has("post")) throw new IOException("Пост не найден: возможно, он уже удалён.");
+        return t;
+    }
+
+    private static void collect(JSONObject view, String did, java.util.List<Found> out) throws JSONException {
+        JSONObject post = view.optJSONObject("post");
+        if (post == null) return;
+        JSONObject author = post.optJSONObject("author");
+        if (author == null || !did.equals(author.optString("did"))) return;
+        JSONObject record = post.optJSONObject("record");
+        out.add(new Found(post.getString("uri"), record == null ? "" : record.optString("text")));
+        JSONArray replies = view.optJSONArray("replies");
+        if (replies == null) return;
+        for (int i = 0; i < replies.length(); i++) {
+            JSONObject r = replies.optJSONObject(i);
+            if (r != null) collect(r, did, out);
+        }
+    }
+
+    private static String resolvePublic(String handle) throws IOException {
+        try {
+            JSONObject r = call("GET", APPVIEW + "/xrpc/com.atproto.identity.resolveHandle?handle="
+                    + URLEncoder.encode(handle, "UTF-8"), null, null);
+            return r.getString("did");
+        } catch (JSONException | Failure e) {
+            throw new IOException("Не нашёл аккаунт @" + handle + ".");
+        }
+    }
+
+    /** Deletes one of the user's posts by its at:// address. */
+    static void delete(Session s, String uri) throws IOException {
+        if (!uri.startsWith("at://" + s.did + "/app.bsky.feed.post/")) {
+            throw new IOException("Это не ваш пост: " + uri);
+        }
+        try {
+            JSONObject body = new JSONObject()
+                    .put("repo", s.did)
+                    .put("collection", "app.bsky.feed.post")
+                    .put("rkey", uri.substring(uri.lastIndexOf('/') + 1));
+            call("POST", s.pds + "/xrpc/com.atproto.repo.deleteRecord", s.accessJwt, body);
+        } catch (JSONException e) {
+            throw new IOException(e.getMessage(), e);
+        }
+    }
+
     private static final Map<String, String> dids = new HashMap<>();
 
     private static JSONArray facets(Session s, String text) throws JSONException {

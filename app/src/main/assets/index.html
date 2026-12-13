@@ -35,6 +35,9 @@ ol.steps{margin:6px 0;padding-left:20px}ol.steps li{margin:3px 0}
 .bar{height:8px;background:var(--card2);border-radius:5px;overflow:hidden;margin:8px 0}.bar i{display:block;height:100%;background:var(--a);transition:width .3s}
 #publishbar{position:sticky;bottom:0;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px;margin-top:10px}
 a{color:var(--a)}
+summary{cursor:pointer;font-size:16px}
+.preview-box{background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:10px;margin:6px 0 10px}
+.small.err{color:var(--red)}.small.ok{color:var(--ok)}
 </style>
 </head>
 <body>
@@ -87,9 +90,23 @@ a{color:var(--a)}
       <button id="stop" class="danger hidden">Остановить</button>
       <button id="open" class="outline hidden">Открыть тред</button>
       <button id="new" class="outline hidden">Новый тред</button>
+      <button id="del" class="danger hidden">Удалить этот тред</button>
     </div>
   </div>
 </div>
+
+<details class="card" id="del-card">
+  <summary><b>Удалить опубликованный тред</b></summary>
+  <div class="small" style="margin:8px 0">Вставьте ссылку на любой пост своего треда (в Bluesky: «…» у поста → «Копировать ссылку на пост»). Приложение найдёт первый пост и всю цепочку ваших постов под ним. Ответы других людей не трогаются.</div>
+  <input type="text" id="del-link" placeholder="https://bsky.app/profile/…/post/…" autocapitalize="none" spellcheck="false">
+  <div class="flex" style="margin-top:8px"><button class="outline" id="del-find">Найти тред</button></div>
+  <div id="del-found" class="hidden" style="margin-top:10px">
+    <div class="small" id="del-summary"></div>
+    <div class="preview-box"><div id="del-first" style="white-space:pre-wrap"></div></div>
+    <button class="danger" id="del-go">Удалить</button>
+  </div>
+  <div id="del-status" class="small" style="margin-top:8px;white-space:pre-wrap"></div>
+</details>
 
 <script>
 'use strict';
@@ -256,6 +273,7 @@ function renderBar(msg, cls) {
   $('stop').classList.toggle('hidden', !busy);
   $('open').classList.toggle('hidden', !st.link);
   $('new').classList.toggle('hidden', busy || !st.posted.length);
+  $('del').classList.toggle('hidden', busy || !st.posted.some(Boolean));
   $('bar').classList.toggle('hidden', !busy && !st.posted.length);
   $('bar').firstChild.style.width = (100 * st.posted.filter(Boolean).length / n) + '%';
   $('publish').disabled = !logged || bad >= 0;
@@ -307,6 +325,74 @@ app.onPublishError = (i, msg) => {
   const el = document.querySelectorAll('.post')[i];
   if (el) { el.classList.add('fail'); el.querySelector('.state').textContent = '✗ не опубликован'; }
   renderBar('Пост ' + (i + 1) + ' не опубликован. ' + msg + (i > 0 ? '\nОпубликованные посты на месте; кнопка ниже продолжит тред с этого поста.' : ''), 'err');
+};
+
+// ---- deleting a published thread ----
+// 'current': the thread on this screen (st.posted); 'link': one found by a pasted link.
+let delMode = null, found = [];
+function delStatus(msg, cls) { const d = $('del-status'); d.textContent = msg; d.className = 'small ' + (cls || ''); }
+$('del').onclick = () => {
+  const uris = st.posted.filter(Boolean).map(r => r.uri);
+  if (!uris.length || busy) return;
+  if (!confirm('Удалить из Bluesky ' + uris.length + ' ' + plural(uris.length) + ' этого треда? Отменить это будет нельзя. Текст останется здесь, его можно исправить и опубликовать заново.')) return;
+  busy = true; delMode = 'current'; markStates();
+  renderBar('Удаляю…');
+  A.deleteThread(JSON.stringify(uris));
+};
+$('del-find').onclick = () => {
+  const link = $('del-link').value.trim();
+  if (!link) { delStatus('Вставьте ссылку на пост.', 'err'); return; }
+  if (!A.account()) { delStatus('Сначала войдите в аккаунт вверху.', 'err'); return; }
+  $('del-found').classList.add('hidden');
+  $('del-find').disabled = true;
+  delStatus('Ищу тред…');
+  A.findThread(link);
+};
+app.onThreadFound = json => {
+  $('del-find').disabled = false;
+  found = JSON.parse(json);
+  delStatus('');
+  $('del-summary').textContent = 'Найдено ваших постов в треде: ' + found.length + '. Первый:';
+  $('del-first').textContent = found[0].text;
+  $('del-go').textContent = 'Удалить тред (' + found.length + ')';
+  $('del-found').classList.remove('hidden');
+};
+$('del-go').onclick = () => {
+  if (busy || !found.length) return;
+  if (!confirm('Удалить из Bluesky ' + found.length + ' ' + plural(found.length) + '? Отменить это будет нельзя.')) return;
+  busy = true; delMode = 'link'; $('del-go').disabled = true;
+  delStatus('Удаляю…');
+  A.deleteThread(JSON.stringify(found.map(f => f.uri)));
+};
+// Forgets the posts of the thread on this screen that are gone from Bluesky.
+function forgetDeleted(uris) {
+  let changed = false;
+  st.posted = st.posted.map(r => { if (r && uris.includes(r.uri)) { changed = true; return null; } return r; });
+  while (st.posted.length && !st.posted[st.posted.length - 1]) st.posted.pop();
+  if (changed && !st.posted.length) { st.link = ''; st.done = false; }
+  save();
+}
+app.onDeleted = i => {
+  if (delMode === 'current') {
+    const uri = st.posted.filter(Boolean)[i].uri;
+    forgetDeleted([uri]); markStates(); renderBar('Удаляю… осталось ' + i);
+  } else {
+    forgetDeleted([found[i].uri]);
+    delStatus('Удаляю… осталось ' + i);
+  }
+};
+app.onDeleteDone = n => {
+  busy = false;
+  if (delMode === 'current') { markStates(); renderBar('Тред удалён из Bluesky (' + n + ' ' + plural(n) + '). Исправьте текст, нажмите «Разбить заново» и опубликуйте снова.', 'ok'); }
+  else { delStatus('Тред удалён из Bluesky (' + n + ' ' + plural(n) + ').', 'ok'); $('del-found').classList.add('hidden'); $('del-go').disabled = false; $('del-link').value = ''; found = []; markStates(); renderBar(); }
+  delMode = null;
+};
+app.onDeleteError = (i, msg) => {
+  busy = false; $('del-find').disabled = false; $('del-go').disabled = false;
+  const tail = i >= 0 ? '\nЧасть постов могла уже удалиться; нажмите «Удалить» ещё раз, чтобы удалить остальные.' : '';
+  if (delMode === 'current') { markStates(); renderBar('Не удалось удалить. ' + msg + tail, 'err'); }
+  else delStatus((i >= 0 ? 'Не удалось удалить. ' : '') + msg + tail, 'err');
+  delMode = null;
 };
 
 // ---- text shared from another app ----
