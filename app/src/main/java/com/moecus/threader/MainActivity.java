@@ -106,7 +106,7 @@ public class MainActivity extends Activity {
         if (shared != null) js("app.onShared()");
     }
 
-    /** Text shared to the app from another one ("Поделиться" → Треды для Bluesky). */
+    /** Text shared to the app from another one ("Поделиться" → Blue Moecus). */
     private void receive(Intent intent) {
         if (intent == null || !Intent.ACTION_SEND.equals(intent.getAction())) return;
         String text = intent.getStringExtra(Intent.EXTRA_TEXT);

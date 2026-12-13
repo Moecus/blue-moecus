@@ -8,7 +8,7 @@
     <!-- Installing its own update from GitHub (Updater.java); Android asks the user every time. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <application
-        android:label="Треды"
+        android:label="Blue Moecus"
         android:icon="@mipmap/ic_launcher"
         android:fullBackupContent="@xml/backup_rules"
         android:dataExtractionRules="@xml/data_extraction_rules"

@@ -27,29 +27,31 @@ jobs:
         env:
           SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
         run: |
-          if [ -z "$SIGNING_PASSWORD" ] && [ "${{ github.event_name }}" = push ] && [ "${{ github.repository }}" = Moecus/bluesky-threader ]; then
+          if [ -z "$SIGNING_PASSWORD" ] && [ "${{ github.event_name }}" = push ] && [ "${{ github.repository }}" = Moecus/blue-moecus ]; then
             echo "::error::Нет секрета SIGNING_PASSWORD (Settings → Secrets and variables → Actions): без него APK подписан не тем ключом и не встанет поверх установленного."
             exit 1
           fi
           gradle --no-daemon testReleaseUnitTest assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk Threader.apk
+          cp app/build/outputs/apk/release/app-release.apk BlueMoecus.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Threader-apk
-          path: Threader.apk
+          name: BlueMoecus-apk
+          path: BlueMoecus.apk
       - name: Publish for download on the phone
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'Moecus/bluesky-threader'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'Moecus/blue-moecus'
         env:
           GH_TOKEN: ${{ github.token }}
         # The release is updated in place (tag moved, APK replaced), never deleted first:
         # a failed step leaves the previous build downloadable.
         run: |
-          title="Треды для Bluesky (сборка $VERSION_CODE)"
+          title="Blue Moecus (сборка $VERSION_CODE)"
           notes="Публикация длинного текста тредом в Bluesky. Установка: README.md"
           if gh release view latest > /dev/null 2>&1; then
             gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/latest" -f sha="$GITHUB_SHA" -F force=true > /dev/null
-            gh release upload latest Threader.apk --clobber
+            gh release upload latest BlueMoecus.apk --clobber
+            # The APK's old name (before the rename): the app takes the release's only .apk.
+            gh release delete-asset latest Threader.apk -y 2>/dev/null || true
             gh release edit latest --target "$GITHUB_SHA" --title "$title" --notes "$notes"
           else
-            gh release create latest Threader.apk --target "$GITHUB_SHA" --title "$title" --notes "$notes"
+            gh release create latest BlueMoecus.apk --target "$GITHUB_SHA" --title "$title" --notes "$notes"
           fi

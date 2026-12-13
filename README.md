@@ -1,9 +1,9 @@
-# Треды для Bluesky — приложение для Android
+# Blue Moecus — треды для Bluesky (приложение для Android)
 
 *Android app that posts a long text to Bluesky as a thread: splits it into posts of up to
 300 characters at paragraph and sentence ends (with "…" where a sentence is cut), lets you
 review and edit every post, then publishes them as a reply chain. Can also delete a whole
-thread. Download: [Threader.apk](https://github.com/Moecus/bluesky-threader/releases/latest/download/Threader.apk).
+thread. Download: [BlueMoecus.apk](https://github.com/Moecus/blue-moecus/releases/latest/download/BlueMoecus.apk).
 Interface in Russian. MIT license.*
 
 Публикует длинный текст (рассказ, историю) тредом в Bluesky: сам режет его на посты
@@ -39,8 +39,8 @@ Interface in Russian. MIT license.*
 ## Установка
 
 1. На телефоне откройте
-   **[Threader.apk](https://github.com/Moecus/bluesky-threader/releases/latest/download/Threader.apk)**
-   (или страницу https://github.com/Moecus/bluesky-threader/releases/latest). Входить в
+   **[BlueMoecus.apk](https://github.com/Moecus/blue-moecus/releases/latest/download/BlueMoecus.apk)**
+   (или страницу https://github.com/Moecus/blue-moecus/releases/latest). Входить в
    GitHub не нужно.
 2. Откройте скачанный файл. Android спросит, разрешить ли браузеру устанавливать
    приложения: разрешите.
@@ -62,7 +62,7 @@ Android попросит разрешить приложению устанав�
 Приложению нужен **пароль приложения**, а не основной пароль от Bluesky:
 
 1. В Bluesky: «Настройки» → «Конфиденциальность и безопасность» → «Пароли приложений».
-2. «Добавить пароль приложения», имя, например, «Треды» → «Далее».
+2. «Добавить пароль приложения», имя, например, «Blue Moecus» → «Далее».
 3. Скопируйте пароль вида `xxxx-xxxx-xxxx-xxxx` и вставьте его в приложении вместе
    со своим именем (например, `name.bsky.social`).
 

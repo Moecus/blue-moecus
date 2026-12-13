@@ -25,7 +25,7 @@ import org.json.JSONObject;
  * the installation. The repository is public: no sign-in to GitHub is needed. The version is the build number in the release title ("сборка N"), the app's versionCode.
  */
 final class Updater {
-    static final String REPO = "Moecus/bluesky-threader", TAG = "latest";
+    static final String REPO = "Moecus/blue-moecus", TAG = "latest";
     static final String PAGE = "https://github.com/" + REPO + "/releases/tag/" + TAG;
     private static final Pattern BUILD = Pattern.compile("сборка (\\d+)");
     private static final long QUIET_EVERY = 6 * 60 * 60 * 1000L;
@@ -77,6 +77,7 @@ final class Updater {
             try {
                 HttpURLConnection c = open("https://api.github.com/repos/" + REPO + "/releases/tags/" + TAG,
                         "application/vnd.github+json");
+                c.setInstanceFollowRedirects(true); // GitHub sends a renamed repository's old address on
                 if (c.getResponseCode() != 200) throw new IOException(explain(c.getResponseCode()));
                 JSONObject release = new JSONObject(read(c.getInputStream()));
                 prefs(app).edit().putLong("last_check", System.currentTimeMillis()).apply();
@@ -142,7 +143,7 @@ final class Updater {
         c.setConnectTimeout(20000);
         c.setReadTimeout(60000);
         c.setInstanceFollowRedirects(false);
-        c.setRequestProperty("User-Agent", "bluesky-threader (Android)");
+        c.setRequestProperty("User-Agent", "blue-moecus (Android)");
         c.setRequestProperty("Accept", accept);
         c.setRequestProperty("X-GitHub-Api-Version", "2022-11-28");
         return c;

@@ -14,5 +14,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = 'BlueskyThreader'
+rootProject.name = 'BlueMoecus'
 include ':app'

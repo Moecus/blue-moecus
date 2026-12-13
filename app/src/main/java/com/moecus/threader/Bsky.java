@@ -265,7 +265,7 @@ final class Bsky {
             c.setConnectTimeout(20000);
             c.setReadTimeout(30000);
             c.setRequestProperty("Accept", "application/json");
-            c.setRequestProperty("User-Agent", "bluesky-threader (Android)");
+            c.setRequestProperty("User-Agent", "blue-moecus (Android)");
             if (token != null) c.setRequestProperty("Authorization", "Bearer " + token);
             if (body != null) {
                 byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
