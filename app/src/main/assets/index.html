@@ -765,7 +765,7 @@ showAccount(); textInfo(); render(); app.onShared(); drawUpdate();
 // ---- setup: the permissions, step by step (first launch, and the "Настройка" button) ----
 const MAKERS = {
   xiaomi: ['Xiaomi / Redmi / POCO', 'Включите «Автозапуск» для Blue Moecus. Потом в настройках приложения: «Контроль активности» (или «Экономия батареи») → «Нет ограничений».'],
-  samsung: ['Samsung', 'Кнопка откроет «Приложения, которые никогда не спят» (или «Ограничения фоновой работы»). Blue Moecus не должно быть среди «Спящих» и «Глубоко спящих». Если по «+» его нет в списке «Никогда не спят», скорее всего, Samsung уже не усыпляет его, потому что для приложения выбран режим батареи «Без ограничений» (шаг «Работа в фоне»). Этого достаточно.'],
+  samsung: ['Samsung', 'Проще всего — сделать шаг «Работа в фоне без ограничений» выше: тогда Samsung не усыпляет приложение. Кнопка ниже откроет «Приложения, которые никогда не спят» (или «Ограничения фоновой работы»). Blue Moecus не должно быть среди «Спящих» и «Глубоко спящих». Если по «+» его нет в списке «Никогда не спят», скорее всего, Samsung уже не усыпляет его, потому что для приложения выбран режим батареи «Без ограничений» (шаг «Работа в фоне»). Этого достаточно.'],
   huawei: ['Huawei', 'В «Запуске приложений» для Blue Moecus выберите «Управлять вручную» и включите все три переключателя.'],
   honor: ['Honor', 'В «Запуске приложений» для Blue Moecus выберите «Управлять вручную» и включите все три переключателя.'],
   oppo: ['OPPO / realme / OnePlus', 'Разрешите Blue Moecus автозапуск, а в «Батарее» для приложения выберите «Разрешить фоновую активность».'],
@@ -803,15 +803,18 @@ function drawSetup() {
   const mk = makerOf(S.maker);
   if (mk) {
     let done = false; try { done = localStorage.getItem('threader-maker-done') === '1'; } catch (e) {}
-    const [name, text] = MAKERS[mk];
+    let [name, text] = MAKERS[mk];
+    // Samsung: "Без ограничений" (the step above) is already enough; its own list may then not even show the app.
+    const enough = mk === 'samsung' && S.battery;
+    if (enough) { done = true; text = 'Для Blue Moecus уже выбран режим батареи «Без ограничений», и Samsung его не усыпляет. Больше ничего делать не нужно. Если по «+» в списке «Никогда не спят» приложения нет, это нормально.'; }
     const d = document.createElement('div'); d.className = 'step' + (done ? ' ok' : '');
     d.innerHTML = '<h3></h3><div class="small"></div><div class="flex" style="margin-top:8px"></div>';
     d.querySelector('h3').textContent = (done ? '✓ ' : '') + 'Экономия батареи ' + name;
-    d.querySelector('.small').textContent = 'У ' + name + ' есть своя экономия батареи поверх Android, и она может усыплять приложения. ' + text + ' Проверить это приложение не может, поэтому отметьте сами.';
+    d.querySelector('.small').textContent = enough ? text : 'У ' + name + ' есть своя экономия батареи поверх Android, и она может усыплять приложения. ' + text + ' Проверить это приложение не может, поэтому отметьте сами.';
     const row = d.querySelector('.flex');
     const open = btn('Открыть настройки', () => A.openMakerSettings()); open.className = '';
     const mark = btn(done ? 'Отметить как несделанное' : 'Сделано', () => { try { localStorage.setItem('threader-maker-done', done ? '0' : '1'); } catch (e) {} drawSetup(); });
-    row.append(open, mark);
+    if (!enough) row.append(open, mark);
     box.append(d);
   }
 }
