@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Треды для Bluesky</title>
+<style>
+:root{--bg:#0d141c;--card:#152130;--card2:#1b2a3c;--line:#2a3d52;--text:#e6edf3;--muted:#93a4b6;--a:#4aa8ff;--ok:#7ad8be;--red:#ff7b72;--warn:#e3b341}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.4 system-ui,-apple-system,Roboto,sans-serif;padding:12px 12px 40px}
+h1{font-size:20px;margin:4px 0 10px}h2{font-size:17px;margin:0 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:12px}
+.small{font-size:13px;color:var(--muted)}.hidden{display:none!important}
+button{background:var(--a);border:0;border-radius:10px;padding:10px 14px;color:#04182c;font-weight:700;font-size:15px;cursor:pointer}
+button:disabled{opacity:.5}.outline{background:transparent;color:var(--text);border:1px solid var(--line)}
+.danger{background:transparent;color:var(--red);border:1px solid var(--red)}
+.flex{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.grow{flex:1}
+input[type=text],input[type=password],select,textarea{background:var(--card2);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:9px;font:inherit;width:100%}
+select{width:auto}
+textarea{resize:vertical;line-height:1.45}
+#text{min-height:220px}
+label.check{display:flex;align-items:center;gap:8px;margin:8px 0}
+.field{margin:8px 0}.field>span{display:block;font-size:13px;color:var(--muted);margin-bottom:3px}
+ol.steps{margin:6px 0;padding-left:20px}ol.steps li{margin:3px 0}
+.post{background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:10px;position:relative}
+.post textarea{background:var(--bg);min-height:90px}
+.post .head{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--muted);margin-bottom:6px}
+.post .count.over{color:var(--red);font-weight:700}
+.post.done{border-color:var(--ok)}.post.done .state{color:var(--ok)}
+.post.fail{border-color:var(--red)}.post.fail .state{color:var(--red)}
+.post.now{border-color:var(--a)}.post.now .state{color:var(--a)}
+.post .tools{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}.post .tools button{padding:6px 10px;font-size:13px}
+#status{white-space:pre-wrap}
+#status.err{color:var(--red)}#status.ok{color:var(--ok)}
+.bar{height:8px;background:var(--card2);border-radius:5px;overflow:hidden;margin:8px 0}.bar i{display:block;height:100%;background:var(--a);transition:width .3s}
+#publishbar{position:sticky;bottom:0;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px;margin-top:10px}
+a{color:var(--a)}
+</style>
+</head>
+<body>
+<h1>Треды для Bluesky</h1>
+
+<!-- Account -->
+<div class="card" id="login-card">
+  <h2>Вход в Bluesky</h2>
+  <div class="small">Нужен <b>пароль приложения</b>, а не основной пароль. Как его получить:</div>
+  <ol class="steps small">
+    <li>В приложении Bluesky: «Настройки» → «Конфиденциальность и безопасность» → «Пароли приложений».</li>
+    <li>«Добавить пароль приложения», назовите его, например, «Треды», и нажмите «Далее».</li>
+    <li>Скопируйте пароль вида <code>xxxx-xxxx-xxxx-xxxx</code> и вставьте ниже. Bluesky покажет его только один раз.</li>
+  </ol>
+  <label class="field"><span>Имя (handle), например name.bsky.social</span>
+    <input type="text" id="handle" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+  <label class="field"><span>Пароль приложения</span>
+    <input type="password" id="password" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+  <div class="flex"><button id="login">Войти</button><span id="login-status" class="small"></span></div>
+  <div class="small" style="margin-top:8px">Пароль хранится только на этом телефоне в зашифрованном виде и отправляется только в Bluesky. Отозвать его можно там же, в «Паролях приложений».</div>
+</div>
+<div class="card flex hidden" id="account-card">
+  <span class="grow">Вы вошли как <b id="who"></b></span>
+  <button class="outline" id="logout">Выйти</button>
+</div>
+
+<!-- Text -->
+<div class="card" id="write-card">
+  <h2>Текст</h2>
+  <textarea id="text" placeholder="Вставьте или напишите историю…"></textarea>
+  <div class="small" id="text-info"></div>
+  <label class="check"><input type="checkbox" id="numbered"> Нумеровать посты (1/N в конце каждого)</label>
+  <div class="flex"><span class="small">Язык постов:</span>
+    <select id="lang"><option value="ru">русский</option><option value="uk">украинский</option><option value="en">английский</option><option value="">не указывать</option></select></div>
+  <div class="small" style="margin:8px 0">Если предложение разрывается между постами, в конце поста и в начале следующего ставится «…». Чтобы начать новый пост в определённом месте, поставьте там строку <code>===</code>.</div>
+  <button id="split">Разбить на посты</button>
+</div>
+
+<!-- Preview and publishing -->
+<div id="preview" class="hidden">
+  <div class="flex" style="margin:4px 0 10px"><h2 class="grow" style="margin:0" id="preview-title"></h2>
+    <button class="outline" id="resplit">Разбить заново</button></div>
+  <div class="small" style="margin-bottom:8px">Каждый пост можно поправить. Стрелки переносят слово между соседними постами.</div>
+  <div id="posts"></div>
+  <div id="publishbar">
+    <div id="status" class="small"></div>
+    <div class="bar hidden" id="bar"><i style="width:0"></i></div>
+    <div class="flex">
+      <button id="publish" class="grow">Опубликовать</button>
+      <button id="stop" class="danger hidden">Остановить</button>
+      <button id="open" class="outline hidden">Открыть тред</button>
+      <button id="new" class="outline hidden">Новый тред</button>
+    </div>
+  </div>
+</div>
+
+<script>
+'use strict';
+const A = window.Android;
+const $ = id => document.getElementById(id);
+const LIMIT = A.limit();
+const KEY = 'threader-state-v1';
+
+// Everything worth keeping across restarts: the draft, the posts, how far publishing got.
+let st = {text: '', numbered: false, lang: 'ru', posts: null, posted: [], link: '', done: false};
+try { Object.assign(st, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
+let busy = false;
+function save() { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} }
+
+// ---- account ----
+function showAccount() {
+  const h = A.account();
+  $('login-card').classList.toggle('hidden', !!h);
+  $('account-card').classList.toggle('hidden', !h);
+  $('who').textContent = h ? '@' + h : '';
+  renderBar();
+}
+$('login').onclick = () => {
+  const h = $('handle').value.trim(), p = $('password').value.trim();
+  if (!h || !p) { $('login-status').textContent = 'Введите имя и пароль приложения.'; return; }
+  $('login').disabled = true;
+  $('login-status').textContent = 'Проверяю…';
+  A.login(h, p);
+};
+window.app = {};
+app.onLogin = (ok, msg) => {
+  $('login').disabled = false;
+  if (ok) { $('password').value = ''; $('login-status').textContent = ''; showAccount(); }
+  else $('login-status').textContent = msg;
+};
+$('logout').onclick = () => {
+  if (!confirm('Выйти из аккаунта? Пароль приложения будет удалён с телефона.')) return;
+  A.logout(); showAccount();
+};
+
+// ---- text ----
+const text = $('text'), numbered = $('numbered'), lang = $('lang');
+text.value = st.text; numbered.checked = st.numbered; lang.value = st.lang;
+function textInfo() {
+  const n = A.length(text.value);
+  $('text-info').textContent = n ? n + ' знаков' : '';
+}
+text.oninput = () => { st.text = text.value; save(); textInfo(); };
+numbered.onchange = () => { st.numbered = numbered.checked; save(); };
+lang.onchange = () => { st.lang = lang.value; save(); };
+
+function started() { return st.posted.length > 0 && !st.done; }
+
+function doSplit() {
+  if (!text.value.trim()) { alert('Сначала вставьте текст.'); return; }
+  if (started() && !confirm('Часть треда уже опубликована. Разбить заново и начать новый тред? Опубликованные посты останутся в Bluesky.')) return;
+  st.posts = JSON.parse(A.split(text.value, numbered.checked));
+  st.posted = []; st.link = ''; st.done = false;
+  save(); render();
+  $('preview').scrollIntoView({behavior: 'smooth'});
+}
+$('split').onclick = doSplit;
+$('resplit').onclick = doSplit;
+
+// ---- posts ----
+function render() {
+  const box = $('posts');
+  box.innerHTML = '';
+  $('preview').classList.toggle('hidden', !st.posts);
+  if (!st.posts) return;
+  $('preview-title').textContent = 'Постов: ' + st.posts.length;
+  st.posts.forEach((p, i) => {
+    const el = document.createElement('div');
+    el.className = 'post';
+    el.innerHTML = '<div class="head"><span>Пост ' + (i + 1) + '</span><span class="state"></span><span class="count"></span></div>'
+      + '<textarea></textarea><div class="tools"></div>';
+    const ta = el.querySelector('textarea');
+    ta.value = p;
+    ta.oninput = () => { st.posts[i] = ta.value; save(); count(el, i); renderBar(); };
+    const tools = el.querySelector('.tools');
+    if (i > 0) tools.append(btn('↑ первое слово в пост ' + i, () => moveWord(i, -1)));
+    if (i < st.posts.length - 1) tools.append(btn('↓ последнее слово в пост ' + (i + 2), () => moveWord(i, 1)));
+    tools.append(btn('Удалить пост', () => {
+      if (!confirm('Удалить пост ' + (i + 1) + ' из треда?')) return;
+      st.posts.splice(i, 1); save(); render();
+    }));
+    box.append(el);
+    count(el, i);
+  });
+  markStates();
+  renderBar();
+  autosize();
+}
+function btn(label, f) { const b = document.createElement('button'); b.className = 'outline'; b.textContent = label; b.onclick = f; return b; }
+function count(el, i) {
+  const n = A.length(st.posts[i]), c = el.querySelector('.count');
+  c.textContent = n + '/' + LIMIT;
+  c.classList.toggle('over', n > LIMIT || n === 0);
+}
+function autosize() {
+  document.querySelectorAll('.post textarea').forEach(t => { t.style.height = 'auto'; t.style.height = (t.scrollHeight + 4) + 'px'; });
+}
+// Moves one word across the border of post i: dir -1 = its first word to the post before,
+// dir +1 = its last word to the post after. Numbers "1/N" and the joining "…" stay in place.
+function moveWord(i, dir) {
+  const j = i + dir;
+  if (j < 0 || j >= st.posts.length || isPosted(i) || isPosted(j)) return;
+  const a = parts(st.posts[i]), b = parts(st.posts[j]);
+  if (dir > 0) {
+    const m = a.body.match(/^([\s\S]*?)(\s*)(\S+)$/);
+    if (!m || !m[1].trim()) return;
+    a.body = m[1]; b.body = m[3] + (b.body ? ' ' + b.body : '');
+  } else {
+    const m = a.body.match(/^(\S+)(\s*)([\s\S]*)$/);
+    if (!m || !m[3].trim()) return;
+    a.body = m[3]; b.body = (b.body ? b.body + ' ' : '') + m[1];
+  }
+  // The border moved: "…" on both sides if it now falls inside a sentence, none if not.
+  const left = dir > 0 ? a : b, right = dir > 0 ? b : a;
+  const mid = !/[.!?…]["»”')\]]*$/.test(left.body.trim());
+  left.tail = mid ? '…' : ''; right.lead = mid ? '…' : '';
+  if (mid) left.body = left.body.trim().replace(/[,;:—–\-\s]+$/, '');
+  st.posts[i] = join(a); st.posts[j] = join(b);
+  save(); render();
+}
+// A post as: leading "…", body, trailing "…", number line.
+function parts(p) {
+  let num = '', m = p.match(/\n\d+\/\d+$/);
+  if (m) { num = m[0]; p = p.slice(0, -num.length); }
+  let lead = p.startsWith('…') ? '…' : '', tail = p.endsWith('…') ? '…' : '';
+  let body = p.slice(lead.length, p.length - tail.length);
+  return {lead, body, tail, num};
+}
+function join(x) { return x.lead + x.body.trim() + x.tail + x.num; }
+
+function isPosted(i) { return !!st.posted[i]; }
+function markStates() {
+  document.querySelectorAll('.post').forEach((el, i) => {
+    el.classList.remove('done', 'fail', 'now');
+    const s = el.querySelector('.state');
+    s.textContent = '';
+    const locked = isPosted(i) || busy;
+    el.querySelector('textarea').readOnly = locked;
+    el.querySelectorAll('.tools button').forEach(b => b.disabled = locked);
+    if (isPosted(i)) { el.classList.add('done'); s.textContent = '✓ опубликован'; }
+  });
+}
+
+// ---- publishing ----
+// 1 пост, 2 поста, 5 постов (genitive after "из": 1 поста, 5 постов).
+function plural(n, gen) {
+  const d = n % 10, h = n % 100;
+  if (d === 1 && h !== 11) return gen ? 'поста' : 'пост';
+  if (d >= 2 && d <= 4 && (h < 12 || h > 14)) return gen ? 'постов' : 'поста';
+  return 'постов';
+}
+function firstUnposted() { let i = 0; while (i < st.posts.length && st.posted[i]) i++; return i; }
+function renderBar(msg, cls) {
+  if (!st.posts) return;
+  const s = $('status'), from = firstUnposted(), n = st.posts.length;
+  const bad = st.posts.findIndex(p => { const k = A.length(p); return k > LIMIT || k === 0; });
+  const logged = !!A.account();
+  $('publish').classList.toggle('hidden', busy || st.done);
+  $('stop').classList.toggle('hidden', !busy);
+  $('open').classList.toggle('hidden', !st.link);
+  $('new').classList.toggle('hidden', busy || !st.posted.length);
+  $('bar').classList.toggle('hidden', !busy && !st.posted.length);
+  $('bar').firstChild.style.width = (100 * st.posted.filter(Boolean).length / n) + '%';
+  $('publish').disabled = !logged || bad >= 0;
+  $('publish').textContent = from > 0 ? 'Продолжить с поста ' + (from + 1) : 'Опубликовать тред (' + n + ')';
+  if (msg !== undefined) { s.textContent = msg; s.className = 'small ' + (cls || ''); return; }
+  s.className = 'small';
+  if (st.done) { s.textContent = 'Тред опубликован: ' + n + ' ' + plural(n) + '.'; s.className = 'small ok'; }
+  else if (!logged) s.textContent = 'Чтобы опубликовать, войдите в аккаунт вверху.';
+  else if (bad >= 0) { s.textContent = 'Пост ' + (bad + 1) + (A.length(st.posts[bad]) ? ' длиннее ' + LIMIT + ' знаков.' : ' пустой.'); s.className = 'small err'; }
+  else if (from > 0) s.textContent = 'Опубликовано ' + from + ' из ' + n + '.';
+  else s.textContent = '';
+}
+$('publish').onclick = () => {
+  const from = firstUnposted(), n = st.posts.length;
+  const q = from > 0 ? 'Продолжить тред с поста ' + (from + 1) + ' из ' + n + '?'
+                     : 'Опубликовать тред из ' + n + ' ' + plural(n, 1) + ' от имени @' + A.account() + '?';
+  if (!confirm(q)) return;
+  busy = true; markStates();
+  const root = from > 0 ? JSON.stringify(st.posted[0]) : '';
+  const parent = from > 0 ? JSON.stringify(st.posted[from - 1]) : '';
+  renderBar('Публикую пост ' + (from + 1) + ' из ' + n + '…');
+  nowMark(from);
+  A.publish(JSON.stringify(st.posts), from, root, parent, st.lang);
+};
+$('stop').onclick = () => { A.stop(); renderBar('Останавливаю после текущего поста…'); };
+$('open').onclick = () => A.open(st.link);
+$('new').onclick = () => {
+  if (started() && !confirm('Тред опубликован не до конца. Всё равно начать новый?')) return;
+  st.posts = null; st.posted = []; st.link = ''; st.done = false;
+  if (confirm('Очистить и текст?')) { st.text = ''; text.value = ''; textInfo(); }
+  save(); render(); window.scrollTo({top: 0, behavior: 'smooth'});
+};
+function nowMark(i) {
+  const el = document.querySelectorAll('.post')[i];
+  if (el) { el.classList.add('now'); el.querySelector('.state').textContent = 'публикуется…'; }
+}
+app.onPosted = (i, ref, link) => {
+  st.posted[i] = JSON.parse(ref); st.link = link; save();
+  markStates();
+  const n = st.posts.length;
+  if (i + 1 < n) { renderBar('Публикую пост ' + (i + 2) + ' из ' + n + '…'); nowMark(i + 1); }
+};
+app.onPublishDone = link => {
+  busy = false; st.done = true; if (link) st.link = link; save();
+  markStates(); renderBar();
+};
+app.onPublishError = (i, msg) => {
+  busy = false; save(); markStates();
+  const el = document.querySelectorAll('.post')[i];
+  if (el) { el.classList.add('fail'); el.querySelector('.state').textContent = '✗ не опубликован'; }
+  renderBar('Пост ' + (i + 1) + ' не опубликован. ' + msg + (i > 0 ? '\nОпубликованные посты на месте; кнопка ниже продолжит тред с этого поста.' : ''), 'err');
+};
+
+// ---- text shared from another app ----
+app.onShared = () => {
+  const t = A.takeShared();
+  if (!t) return;
+  if (text.value.trim() && !confirm('Заменить текст в поле на присланный?')) return;
+  text.value = t; st.text = t; save(); textInfo();
+  window.scrollTo({top: 0});
+};
+
+showAccount(); textInfo(); render(); app.onShared();
+window.addEventListener('resize', autosize);
+</script>
+</body>
+</html>

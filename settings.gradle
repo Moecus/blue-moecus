@@ -1,0 +1,18 @@
+// maven.google.com is the same repository as google(); it is spelled out
+// because some networks only allow this host name.
+pluginManagement {
+    repositories {
+        maven { url 'https://maven.google.com' }
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        maven { url 'https://maven.google.com' }
+        mavenCentral()
+    }
+}
+rootProject.name = 'BlueskyThreader'
+include ':app'

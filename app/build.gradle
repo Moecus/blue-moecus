@@ -1,0 +1,56 @@
+plugins {
+    id 'com.android.application'
+}
+
+// CI passes the workflow run number, so every new build installs over the old one.
+def buildNumber = (System.getenv('VERSION_CODE') ?: '1').toInteger()
+
+android {
+    namespace 'com.moecus.threader'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'com.moecus.threader'
+        minSdk 29
+        targetSdk 36
+        versionCode buildNumber
+        versionName "1.${buildNumber}"
+    }
+
+    signingConfigs {
+        // One key in the repository: Android installs an update only if it is signed with the
+        // same key as the installed app. Not for Google Play.
+        shared {
+            storeFile file('threader.keystore')
+            storePassword 'threader'
+            keyAlias 'threader'
+            keyPassword 'threader'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            signingConfig signingConfigs.shared
+        }
+        debug {
+            signingConfig signingConfigs.shared
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    lint {
+        checkReleaseBuilds false
+    }
+    testOptions {
+        unitTests.returnDefaultValues = true
+    }
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+}
