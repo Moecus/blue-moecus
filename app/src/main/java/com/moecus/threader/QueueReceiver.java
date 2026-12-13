@@ -24,6 +24,7 @@ public class QueueReceiver extends BroadcastReceiver {
             try {
                 if (Queue.ACTION.equals(action)) Queue.runDue(app);
                 else Queue.refresh(app);
+                if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) Notifier.updated(app, Updater.currentVersion(app));
             } finally {
                 if (lock != null && lock.isHeld()) lock.release();
                 result.finish();

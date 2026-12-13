@@ -187,9 +187,9 @@ input[type=number],input[type=time],input[type=datetime-local]{background:var(--
 
 <details class="card" id="upd-card">
   <summary><b>Обновление</b> <span class="small" id="upd-version"></span></summary>
-  <div class="small" style="margin:8px 0">Приложение само проверяет, не вышла ли новая версия (при запуске, не чаще раза в 6 часов), и предлагает её вверху экрана. Скачивание начинается по кнопке «Обновить», а установку Android всегда подтверждает сам.</div>
+  <div class="small" style="margin:8px 0">Приложение само проверяет, не вышла ли новая версия (при запуске, не чаще раза в 6 часов), и предлагает её вверху экрана. Кнопка «Обновить» скачивает и ставит её сама. В первый раз Android попросит подтвердить установку, а дальше (Android 12 и новее) обновления ставятся без вопросов.</div>
   <div id="upd-state" class="small" style="white-space:pre-wrap"></div>
-  <div class="flex" style="margin-top:8px"><button class="outline" id="upd-check">Проверить сейчас</button></div>
+  <div class="flex" style="margin-top:8px"><button class="outline" id="upd-check">Проверить обновления</button></div>
   <div class="small" style="margin-top:10px">Все версии: <a href="https://github.com/Moecus/blue-moecus/releases">github.com/Moecus/blue-moecus</a></div>
 </details>
 
@@ -496,7 +496,14 @@ let updHidden = false;
 function drawUpdate() {
   const u = JSON.parse(A.updateState());
   $('upd-version').textContent = 'сборка ' + u.current;
-  $('upd-check').disabled = ['checking', 'downloading', 'installing'].includes(u.state);
+  // One button: "Обновить" when a newer build is out, otherwise "Проверить обновления".
+  const busyU = ['checking', 'downloading', 'installing'].includes(u.state);
+  $('upd-check').disabled = busyU;
+  $('upd-check').className = u.state === 'available' ? '' : 'outline';
+  $('upd-check').textContent = u.state === 'available' ? 'Обновить до сборки ' + u.available
+    : u.state === 'downloading' ? 'Скачиваю… ' + Math.max(0, u.progress) + '%'
+    : u.state === 'installing' ? 'Устанавливаю…'
+    : u.state === 'checking' ? 'Проверяю…' : 'Проверить обновления';
   let t = u.message || 'Установлена сборка ' + u.current + '.';
   $('upd-state').textContent = t;
   $('upd-state').className = 'small' + (u.state === 'error' ? ' err' : '');
@@ -516,7 +523,12 @@ $('upd-install').onclick = () => {
   updHidden = false; setTimeout(drawUpdate, 300);
 };
 $('upd-later').onclick = () => { updHidden = true; drawUpdate(); };
-$('upd-check').onclick = () => { updHidden = false; A.checkUpdate(); setTimeout(drawUpdate, 300); };
+$('upd-check').onclick = () => {
+  updHidden = false;
+  const u = JSON.parse(A.updateState());
+  if (u.state === 'available') A.installUpdate(); else A.checkUpdate();
+  setTimeout(drawUpdate, 300);
+};
 app.onResume = drawUpdate;
 setInterval(drawUpdate, 1000);
 

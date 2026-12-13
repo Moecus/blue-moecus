@@ -48,6 +48,11 @@ final class Notifier {
         show(c, 7, title, error + "\n«" + preview(text) + "»", new Intent(c, MainActivity.class));
     }
 
+    /** After an update the app is closed by Android: a note that it is done, tap to open. */
+    static void updated(Context c, long build) {
+        show(c, 9, "Blue Moecus обновлено", "Установлена сборка " + build + ". Нажмите, чтобы открыть.", new Intent(c, MainActivity.class));
+    }
+
     private static String preview(String text) {
         String t = text.replace('\n', ' ').trim();
         return t.length() > 80 ? t.substring(0, 80) + "…" : t;

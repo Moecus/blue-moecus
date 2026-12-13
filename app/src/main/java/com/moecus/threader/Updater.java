@@ -21,8 +21,8 @@ import org.json.JSONObject;
 /**
  * Updates from the "latest" release of the repository. On start the app looks quietly (at most
  * every few hours) whether a newer build is out, and the page offers it; downloading and
- * installing start only when the user presses "Обновить", and Android itself asks to confirm
- * the installation. The repository is public: no sign-in to GitHub is needed. The version is the build number in the release title ("сборка N"), the app's versionCode.
+ * installing start only when the user presses "Обновить". Android asks to confirm the first
+ * update; from then on (Android 12+) the app installs its own updates without asking. The repository is public: no sign-in to GitHub is needed. The version is the build number in the release title ("сборка N"), the app's versionCode.
  */
 final class Updater {
     static final String REPO = "Moecus/blue-moecus", TAG = "latest";
@@ -194,6 +194,11 @@ final class Updater {
         PackageInstaller installer = app.getPackageManager().getPackageInstaller();
         PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
         params.setAppPackageName(app.getPackageName());
+        // Android 12+: an app updating itself may do it without asking the user each time
+        // (Android still asks the first time, while the app is not yet its own installer).
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
+        }
         int id = installer.createSession(params);
         try (PackageInstaller.Session session = installer.openSession(id)) {
             try (OutputStream out = session.openWrite("update.apk", 0, apk.length)) {
