@@ -196,4 +196,37 @@ public class ScheduleTest {
         assertEquals(at(13, 23, 0), t[0]);
         assertEquals(at(14, 3, 0), t[4]);
     }
+
+    @Test
+    public void randomStaysInsideAndDiffers() {
+        Schedule s = new Schedule();
+        s.mode = Schedule.RANDOM;
+        s.startAt = at(14, 0, 0);
+        s.endAt = at(21, 0, 0);
+        s.window = true;
+        s.fromMin = 10 * 60;
+        s.toMin = 20 * 60;
+        long[] seeds = {1, 2, 3, 4, 5, 6, 7, 8};
+        long[] t = s.plan(8, at(13, 12, 0), 0, null, seeds, Z), again = s.plan(8, at(13, 12, 0), 0, null, seeds, Z);
+        java.util.Set<Long> days = new java.util.HashSet<>();
+        for (int i = 0; i < 8; i++) {
+            assertEquals(t[i], again[i]);
+            assertTrue(t[i] >= s.startAt && t[i] <= s.endAt);
+            assertTrue("" + hour(t[i]), hour(t[i]) >= 10 && hour(t[i]) < 20 || t[i] % H == 0);
+            days.add(t[i] / Schedule.DAY);
+        }
+        assertTrue(days.size() > 2); // spread over the week, not bunched
+    }
+
+    @Test
+    public void spreadAfterTimesAlreadyGiven() {
+        Schedule s = new Schedule();
+        s.mode = Schedule.SPREAD;
+        s.endAt = at(14, 6, 0);
+        long now = at(13, 22, 0);
+        // Posts already planned up to 02:00: two new ones share 02:00–06:00.
+        long[] t = s.plan(2, now, at(14, 2, 0), null, null, Z);
+        assertEquals(at(14, 4, 0), t[0]);
+        assertEquals(at(14, 6, 0), t[1]);
+    }
 }

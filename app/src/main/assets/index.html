@@ -151,13 +151,16 @@ input[type=number],input[type=time],input[type=datetime-local]{background:var(--
     <summary><b>Расписание</b> <span class="small" id="q-sched-sum"></span></summary>
     <div class="row"><label class="check" style="margin:0"><input type="radio" name="q-mode" value="every"> Через промежуток:</label>
       каждые <input type="number" id="q-every" min="1" value="1"> <select id="q-unit"><option value="1">минут</option><option value="60" selected>часов</option><option value="1440">дней</option></select></div>
-    <div class="row"><label class="check" style="margin:0"><input type="radio" name="q-mode" value="spread"> Равномерно до:</label>
-      <input type="datetime-local" id="q-end"></div>
+    <div class="row"><label class="check" style="margin:0"><input type="radio" name="q-mode" value="spread"> Равномерно</label>
+      <label class="check" style="margin:0"><input type="radio" name="q-mode" value="random"> Случайно</label></div>
+    <div class="row">до: <input type="datetime-local" id="q-end"></div>
+    <div class="small">«Равномерно» — посты поровну распределяются до этого времени. «Случайно» — каждый пост получает своё случайное время в этом промежутке.</div>
     <div class="row">Начать не раньше: <input type="datetime-local" id="q-start"> <button class="outline" id="q-start-now" style="padding:6px 10px;font-size:13px">сейчас</button></div>
     <div class="row"><label class="check" style="margin:0"><input type="checkbox" id="q-window"> Только с</label>
       <input type="time" id="q-from" value="09:00"> до <input type="time" id="q-to" value="23:00"></div>
     <div class="small">Например, с 22:00 до 06:00 — только ночью.</div>
     <div class="row">Время: <select id="q-jitter"><option value="0">точно по расписанию</option><option value="10">немного случайно (±10%)</option><option value="25">заметно случайно (±25%)</option></select></div>
+    <div class="small" style="margin:8px 0">Время назначается каждому посту сразу при добавлении и видно в карточке. Кнопка ниже заново назначит время всем ждущим постам по новому расписанию.</div>
     <button id="q-save">Сохранить расписание</button>
   </details>
 
@@ -629,7 +632,8 @@ function drawQueue() {
   const S = JSON.parse(A.queueState());
   Q = S.queue;
   const items = Q.items || [], set = Q.settings || {};
-  const waiting = items.filter(i => i.status === 'wait' || i.status === 'posting');
+  const waiting = items.filter(i => i.status === 'wait' || i.status === 'posting')
+    .sort((a, b) => (b.status === 'posting') - (a.status === 'posting') || (b.now ? 1 : 0) - (a.now ? 1 : 0) || a.at - b.at);
   const done = items.filter(i => i.status === 'done').reverse();
   const failed = items.filter(i => i.status === 'error');
   $('q-badge').textContent = waiting.length ? '(' + waiting.length + ')' : '';
@@ -718,6 +722,8 @@ function itemCard(it, now, waitingOrder) {
       if (!confirm('Опубликовать сейчас' + (n > 1 ? ' тред из ' + n + ' ' + plural(n, 1) : '') + '?')) return;
       call(() => A.queueNow(it.id));
     }));
+    t.append(btn('🕒 Время', () => timeEditor(d, it)));
+    if (((Q && Q.settings) || {}).mode === 'random' && !it.now) t.append(btn('🎲', () => call(() => A.queueReroll(it.id))));
     if (!outCount) t.append(btn('Изменить', () => editItem(d, it)));
     if (!outCount) t.append(btn(openPicsEditor === it.id ? '🖼 Готово' : '🖼 Картинки', () => {
       openPicsEditor = openPicsEditor === it.id ? null : it.id; drawQueue();
@@ -729,6 +735,22 @@ function itemCard(it, now, waitingOrder) {
     if (confirm('Удалить из очереди' + (outCount ? ' (уже вышедшие посты треда останутся в Bluesky)' : '') + '?')) call(() => A.queueRemove(it.id));
   }));
   return d;
+}
+
+// Setting an item's time by hand.
+function timeEditor(card, it) {
+  const t = card.querySelector('.tools');
+  t.innerHTML = '';
+  const input = document.createElement('input'); input.type = 'datetime-local'; input.value = localInput(it.at);
+  t.append(input,
+    btn('Сохранить', () => {
+      const at = fromInput(input.value);
+      if (!at) { alert('Выберите дату и время.'); return; }
+      if (at < Date.now() - 60000 && !confirm('Это время уже прошло: пост выйдет сразу. Так и нужно?')) return;
+      call(() => A.queueSetTime(it.id, at));
+    }),
+    btn('Отмена', () => drawQueue()));
+  input.focus();
 }
 
 // Pictures of a queued item, post by post (a thread: each of its posts can have its own).
@@ -820,6 +842,7 @@ function fillSchedule(set) {
 function scheduleText(set) {
   let t;
   if (set.mode === 'spread') t = set.endAt ? 'равномерно до ' + when(set.endAt, Date.now()) : 'равномерно (конец не задан)';
+  else if (set.mode === 'random') t = set.endAt ? 'случайно до ' + when(set.endAt, Date.now()) : 'случайно (конец не задан)';
   else {
     const m = Math.round((set.everyMs || 3600000) / 60000);
     t = 'каждые ' + (m % 1440 === 0 ? m / 1440 + ' дн.' : m % 60 === 0 ? m / 60 + ' ч' : m + ' мин');
@@ -836,8 +859,10 @@ $('q-save').onclick = () => {
   const every = Math.max(1, Number($('q-every').value) || 1) * Number($('q-unit').value);
   const set = {mode, everyMs: every * 60000, startAt: fromInput($('q-start').value), endAt: fromInput($('q-end').value),
     window: $('q-window').checked, fromMin: minutes($('q-from').value), toMin: minutes($('q-to').value), jitter: Number($('q-jitter').value)};
-  if (mode === 'spread' && !set.endAt) { alert('Укажите, до какого времени распределить посты.'); return; }
-  if (mode === 'spread' && set.endAt <= Math.max(Date.now(), set.startAt)) { alert('Конец должен быть позже начала и позже текущего времени.'); return; }
+  if (mode !== 'every' && !set.endAt) { alert('Укажите, до какого времени распределить посты.'); return; }
+  if (mode !== 'every' && set.endAt <= Math.max(Date.now(), set.startAt)) { alert('Конец должен быть позже начала и позже текущего времени.'); return; }
+  const waitingNow = (Q && Q.items || []).filter(i => i.status === 'wait').length;
+  if (waitingNow && !confirm('Всем ждущим постам (' + waitingNow + ') будет назначено новое время по этому расписанию. Продолжить?')) return;
   if (set.window && set.fromMin === set.toMin) { alert('Часы «с» и «до» совпадают.'); return; }
   call(() => A.queueSettings(JSON.stringify(set)));
   $('q-sched').open = false;
@@ -845,7 +870,7 @@ $('q-save').onclick = () => {
 
 app.onQueue = drawQueue;
 let qTimer = null;
-function queueTimer() { if (!qTimer) qTimer = setInterval(() => { if (tab === 'queue' && !document.querySelector('.qitem textarea')) drawQueue(); }, 5000); }
+function queueTimer() { if (!qTimer) qTimer = setInterval(() => { if (tab === 'queue' && !document.querySelector('.qitem textarea, .qitem input')) drawQueue(); }, 5000); }
 queueTimer();
 const resumeBase = app.onResume;
 app.onResume = () => { if (resumeBase) resumeBase(); drawQueue(); queueTimer(); };

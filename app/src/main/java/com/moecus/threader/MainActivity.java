@@ -461,6 +461,16 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void queueSetTime(long id, long at) throws JSONException {
+            Queue.setTime(MainActivity.this, id, at);
+        }
+
+        @JavascriptInterface
+        public void queueReroll(long id) throws JSONException {
+            Queue.reroll(MainActivity.this, id);
+        }
+
+        @JavascriptInterface
         public void queueRetry(long id) throws JSONException {
             Queue.retry(MainActivity.this, id);
         }

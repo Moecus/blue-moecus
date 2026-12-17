@@ -184,20 +184,21 @@ final class Queue {
         return out;
     }
 
-    /** Moves a waiting item one place up (-1) or down (+1) among the waiting ones. */
+    /** Swaps a waiting item's time with the one before (-1) or after (+1) it in time. */
     static void move(Context c, long id, int dir) throws JSONException {
         change(c, q -> {
             JSONArray items = q.getJSONArray("items");
-            List<Integer> waiting = new ArrayList<>();
-            for (int i = 0; i < items.length(); i++) if (WAIT.equals(items.getJSONObject(i).optString("status"))) waiting.add(i);
+            List<JSONObject> waiting = new ArrayList<>();
+            for (int i = 0; i < items.length(); i++) if (WAIT.equals(items.getJSONObject(i).optString("status"))) waiting.add(items.getJSONObject(i));
+            waiting.sort((x, y) -> Long.compare(x.optLong("at"), y.optLong("at")));
             for (int k = 0; k < waiting.size(); k++) {
-                if (items.getJSONObject(waiting.get(k)).getLong("id") != id) continue;
+                if (waiting.get(k).getLong("id") != id) continue;
                 int j = k + dir;
                 if (j < 0 || j >= waiting.size()) return;
-                int a = waiting.get(k), b = waiting.get(j);
-                JSONObject x = items.getJSONObject(a);
-                items.put(a, items.getJSONObject(b));
-                items.put(b, x);
+                JSONObject a = waiting.get(k), b = waiting.get(j);
+                long ta = a.optLong("at"), tb = b.optLong("at");
+                a.put("at", tb).put("fixed", true);
+                b.put("at", ta).put("fixed", true);
                 return;
             }
         });
@@ -233,30 +234,11 @@ final class Queue {
         });
     }
 
-    /** Puts a waiting item first and due now (the page then runs it at once). */
+    /** Makes a waiting item due now (the page then runs it at once). */
     static void now(Context c, long id) throws JSONException {
         change(c, q -> {
-            JSONArray items = q.getJSONArray("items"), out = new JSONArray();
-            JSONObject chosen = null;
-            for (int i = 0; i < items.length(); i++) {
-                JSONObject it = items.getJSONObject(i);
-                if (it.getLong("id") == id && WAIT.equals(it.optString("status"))) chosen = it;
-            }
-            if (chosen == null) return;
-            chosen.put("notBefore", 0).put("now", true);
-            // done/error items stay where they are; the chosen one goes before the other waiting ones
-            boolean placed = false;
-            for (int i = 0; i < items.length(); i++) {
-                JSONObject it = items.getJSONObject(i);
-                if (it == chosen) continue;
-                if (!placed && WAIT.equals(it.optString("status"))) {
-                    out.put(chosen);
-                    placed = true;
-                }
-                out.put(it);
-            }
-            if (!placed) out.put(chosen);
-            q.put("items", out);
+            JSONObject it = find(q, id);
+            if (it != null && WAIT.equals(it.optString("status"))) it.put("notBefore", 0).put("now", true);
         });
     }
 
@@ -271,8 +253,16 @@ final class Queue {
         });
     }
 
+    /** A new schedule: every waiting item gets a new time by it. */
     static void settings(Context c, JSONObject settings) throws JSONException {
-        change(c, q -> q.put("settings", settings));
+        change(c, q -> {
+            q.put("settings", settings);
+            JSONArray items = q.getJSONArray("items");
+            for (int i = 0; i < items.length(); i++) {
+                JSONObject it = items.getJSONObject(i);
+                if (WAIT.equals(it.optString("status")) && !it.optBoolean("now")) it.put("fixed", false).remove("notBefore");
+            }
+        });
     }
 
     static void pause(Context c, boolean paused) throws JSONException {
@@ -300,33 +290,106 @@ final class Queue {
         return s;
     }
 
-    /** Works out the planned time of every waiting item, in queue order. */
+    /** Missed by more than this (phone off, say): moved, with the gaps between them kept. */
+    private static final long MISSED = 2 * Schedule.MINUTE;
+    /** Random times: no closer than this to another post. */
+    private static final long RANDOM_GAP = 5 * Schedule.MINUTE;
+
+    /**
+     * Gives every new waiting item its time (once: "fixed" from then on, shown on its card),
+     * and keeps the times workable: missed ones (the phone was off) move on together with
+     * their gaps, retries wait, "Сейчас" goes now, and no two posts come closer than a minute.
+     */
     static void plan(JSONObject q) throws JSONException {
         long now = System.currentTimeMillis();
         JSONArray items = q.getJSONArray("items");
-        List<JSONObject> waiting = new ArrayList<>();
+        List<JSONObject> waiting = new ArrayList<>(), fresh = new ArrayList<>();
+        long anchor = q.optLong("lastPosted");
+        List<Long> taken = new ArrayList<>();
         for (int i = 0; i < items.length(); i++) {
             JSONObject it = items.getJSONObject(i);
             // A post left "posting" by a stopped app (killed, phone off) goes back to waiting.
             if (POSTING.equals(it.optString("status")) && now - it.optLong("since") > 5 * Schedule.MINUTE) it.put("status", WAIT);
-            if (WAIT.equals(it.optString("status"))) waiting.add(it);
+            if (!WAIT.equals(it.optString("status"))) continue;
+            waiting.add(it);
+            if (it.optBoolean("fixed") && it.optLong("at") > 0) {
+                anchor = Math.max(anchor, it.optLong("at"));
+                taken.add(it.optLong("at"));
+            } else {
+                fresh.add(it);
+            }
         }
-        int n = waiting.size();
-        long[] notBefore = new long[n], seeds = new long[n];
-        int urgent = 0;
-        for (int i = 0; i < n; i++) {
-            notBefore[i] = waiting.get(i).optLong("notBefore");
-            seeds[i] = waiting.get(i).getLong("id");
-            if (urgent == i && waiting.get(i).optBoolean("now")) urgent++;
+
+        // New items: their times, by the schedule, after those already given.
+        if (!fresh.isEmpty()) {
+            Schedule s = schedule(q.getJSONObject("settings"));
+            long[] seeds = new long[fresh.size()];
+            for (int i = 0; i < seeds.length; i++) seeds[i] = fresh.get(i).getLong("id") * 1_000_003L + fresh.get(i).optInt("salt");
+            long[] t = s.plan(fresh.size(), now, anchor, null, seeds, ZoneId.systemDefault());
+            for (int i = 0; i < t.length; i++) {
+                long at = t[i];
+                if (Schedule.RANDOM.equals(s.mode)) {
+                    for (int tries = 0; tries < 50 && near(taken, at, RANDOM_GAP); tries++) {
+                        at = s.next(at + RANDOM_GAP + Schedule.MINUTE, ZoneId.systemDefault());
+                    }
+                }
+                taken.add(at);
+                fresh.get(i).put("at", at).put("fixed", true);
+            }
         }
-        // "Сейчас": those go out at once and the rest keep their places after them.
-        for (int i = 0; i < urgent; i++) waiting.get(i).put("at", now);
-        int rest = n - urgent;
-        long[] rn = new long[rest], rs = new long[rest];
-        System.arraycopy(notBefore, urgent, rn, 0, rest);
-        System.arraycopy(seeds, urgent, rs, 0, rest);
-        long[] t = schedule(q.getJSONObject("settings")).plan(rest, now, q.optLong("lastPosted"), rn, rs, ZoneId.systemDefault());
-        for (int i = 0; i < rest; i++) waiting.get(urgent + i).put("at", t[i]);
+
+        // In time order from here on.
+        waiting.sort((x, y) -> Long.compare(x.optLong("at"), y.optLong("at")));
+
+        // Missed (the phone was off or asleep): they move on together, gaps kept.
+        long firstMissed = 0;
+        for (JSONObject it : waiting) {
+            long at = it.optLong("at");
+            if (!it.optBoolean("now") && at < now - MISSED) {
+                firstMissed = at;
+                break;
+            }
+        }
+        if (firstMissed > 0) {
+            long delay = now - firstMissed;
+            for (JSONObject it : waiting) if (it.optLong("at") < now) it.put("at", it.optLong("at") + delay);
+            waiting.sort((x, y) -> Long.compare(x.optLong("at"), y.optLong("at")));
+        }
+
+        // Retries wait; "Сейчас" goes first; at least a minute between any two.
+        List<JSONObject> order = new ArrayList<>();
+        for (JSONObject it : waiting) if (it.optBoolean("now")) order.add(it);
+        for (JSONObject it : waiting) if (!it.optBoolean("now")) order.add(it);
+        long prev = q.optLong("lastPosted");
+        for (JSONObject it : order) {
+            long at = it.optBoolean("now") ? now : Math.max(it.optLong("at"), it.optLong("notBefore"));
+            if (prev > 0 && at < prev + Schedule.MIN_GAP) at = prev + Schedule.MIN_GAP;
+            it.put("at", at);
+            prev = at;
+        }
+    }
+
+    private static boolean near(List<Long> taken, long at, long gap) {
+        for (long t : taken) if (Math.abs(t - at) < gap) return true;
+        return false;
+    }
+
+    /** Sets a waiting item's time by hand. */
+    static void setTime(Context c, long id, long at) throws JSONException {
+        change(c, q -> {
+            JSONObject it = find(q, id);
+            if (it != null && WAIT.equals(it.optString("status"))) {
+                it.put("at", Math.max(at, System.currentTimeMillis())).put("fixed", true).remove("notBefore");
+            }
+        });
+    }
+
+    /** A new time for a waiting item, by the schedule (in "random": a new random moment). */
+    static void reroll(Context c, long id) throws JSONException {
+        change(c, q -> {
+            JSONObject it = find(q, id);
+            if (it != null && WAIT.equals(it.optString("status"))) it.put("fixed", false).put("salt", it.optInt("salt") + 1);
+        });
     }
 
     /** The planned time of the next waiting item, or 0. */
