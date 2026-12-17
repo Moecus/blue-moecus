@@ -135,4 +135,65 @@ public class ScheduleTest {
         assertEquals(now, t[0]);
         assertEquals(now + M, t[1]);
     }
+
+    /** The queue works the times out again after each post: the rest must not go at once. */
+    private static long[] simulate(Schedule s, int n, long now) {
+        long[] out = new long[n];
+        long last = 0;
+        for (int done = 0; done < n; done++) {
+            long[] seeds = new long[n - done];
+            for (int i = 0; i < seeds.length; i++) seeds[i] = 100 + done + i;
+            long[] t = s.plan(n - done, now, last, null, seeds, Z);
+            now = Math.max(now, t[0]) + 3000; // the alarm, then about 3 s to post
+            out[done] = now;
+            last = now;
+        }
+        return out;
+    }
+
+    @Test
+    public void spreadStaysSpreadWhilePosting() {
+        Schedule s = new Schedule();
+        s.mode = Schedule.SPREAD;
+        long now = at(13, 22, 0);
+        s.endAt = at(14, 6, 0); // 8 hours
+        long[] posted = simulate(s, 5, now);
+        for (int i = 1; i < 5; i++) {
+            long gap = posted[i] - posted[i - 1];
+            assertTrue("gap " + i + ": " + gap / M + " min", gap > 90 * M && gap < 150 * M);
+        }
+        assertTrue(posted[4] <= s.endAt + M);
+    }
+
+    @Test
+    public void spreadWithJitterStaysApart() {
+        Schedule s = new Schedule();
+        s.mode = Schedule.SPREAD;
+        s.jitter = 25;
+        long now = at(13, 22, 0);
+        s.endAt = at(14, 6, 0);
+        long[] posted = simulate(s, 6, now);
+        for (int i = 1; i < 6; i++) assertTrue("gap " + i, posted[i] - posted[i - 1] > 30 * M);
+        assertTrue(posted[5] <= s.endAt + M);
+    }
+
+    @Test
+    public void everyStaysApartWhilePosting() {
+        Schedule s = new Schedule();
+        s.everyMs = 30 * M;
+        s.jitter = 25;
+        long[] posted = simulate(s, 5, at(13, 10, 0));
+        for (int i = 1; i < 5; i++) assertTrue("gap " + i, posted[i] - posted[i - 1] > 20 * M);
+    }
+
+    @Test
+    public void spreadFromFutureStartBeginsThere() {
+        Schedule s = new Schedule();
+        s.mode = Schedule.SPREAD;
+        s.startAt = at(13, 23, 0);
+        s.endAt = at(14, 3, 0);
+        long[] t = s.plan(5, at(13, 12, 0), at(13, 11, 0), null, null, Z);
+        assertEquals(at(13, 23, 0), t[0]);
+        assertEquals(at(14, 3, 0), t[4]);
+    }
 }

@@ -47,7 +47,14 @@ final class Schedule {
         if (n == 0) return t;
         long start = Math.max(now, startAt);
         if (SPREAD.equals(mode)) {
-            spread(t, start, Math.max(endAt, start), seeds, zone);
+            long end = Math.max(endAt, start);
+            long from = Math.max(lastPosted, startAt);
+            if (lastPosted > 0 && from <= now && begun(from, now, end, n, zone)) {
+                // Some went out already: the rest share the time left, counted from the last one.
+                after(t, from, end, now, seeds, zone);
+            } else {
+                spread(t, start, end, seeds, zone);
+            }
         } else {
             long every = Math.max(MIN_GAP, everyMs);
             long base = lastPosted > 0 ? Math.max(start, lastPosted + every) : start;
@@ -60,9 +67,41 @@ final class Schedule {
         }
         for (int i = 0; i < n; i++) {
             if (notBefore != null && i < notBefore.length && notBefore[i] > t[i]) t[i] = next(notBefore[i], zone);
+            if (i == 0 && lastPosted > 0 && t[0] < lastPosted + MIN_GAP) t[0] = next(lastPosted + MIN_GAP, zone);
             if (i > 0 && t[i] < t[i - 1] + MIN_GAP) t[i] = next(t[i - 1] + MIN_GAP, zone);
         }
         return t;
+    }
+
+    /**
+     * Whether the posts are being spread right now: less time has passed since the last one
+     * (active time only) than the gap the rest will have. If more has passed (the last post was
+     * yesterday, say), this is a new spread that starts now.
+     */
+    private boolean begun(long from, long now, long end, int n, ZoneId zone) {
+        long left = active(from, end, zone), passed = active(from, now, zone);
+        return left > 0 && passed < left / n;
+    }
+
+    private long active(long a, long b, ZoneId zone) {
+        long total = 0;
+        for (long[] s : segments(a, b, zone)) total += s[1] - s[0];
+        return total;
+    }
+
+    /** The {@code n} posts left, evenly over the active time after {@code from}, the last at {@code end}. */
+    private void after(long[] t, long from, long end, long now, long[] seeds, ZoneId zone) {
+        int n = t.length;
+        List<long[]> segs = segments(from, end, zone);
+        long total = 0;
+        for (long[] s : segs) total += s[1] - s[0];
+        long gap = total / n;
+        for (int i = 0; i < n; i++) {
+            long pos = total * (i + 1) / n;
+            if (i < n - 1) pos += shift(seeds, i, gap); // the last stays at the end asked for
+            pos = Math.max(0, Math.min(total, pos));
+            t[i] = Math.max(now, at(segs, pos));
+        }
     }
 
     private void spread(long[] t, long start, long end, long[] seeds, ZoneId zone) {
